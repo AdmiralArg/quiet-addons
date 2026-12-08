@@ -43,6 +43,10 @@ What's in it
     Buff Glow          A buff you let drop pulses on its button until it's back up,
                        and the move to press next gets a soft ring. Every class.
     Zone Levels        Each zone's level range, on the world map.
+    Quiet Flights      Every flight master on the map: green where you have the
+                       flight point, red where you don't yet.
+    Quiet Rest         Keep still in your sleeping bag: the camera drifts round
+                       you, like a pause screen.
 
     These work by themselves: nothing to start. Quiet HUD has one switch at
     the top of its settings that turns all of it off (or type /qhud off).
@@ -62,11 +66,14 @@ What's in it
                        window once first).
     Quiet Auctions     Steady gold from the auction house, on the characters
                        you choose. Start: choose its characters in its settings.
+    Quiet Bronze       The bronze round in big buttons: buy copper and tin,
+                       smelt bronze, post it, take the gold. Start: its macro
+                       (below); press it to show the buttons.
 
 
 Buttons for your bar
 
-  Fishing, Professions, Bags, Pins and Auctions each have a button you can put
+  Fishing, Professions, Bags, Pins, Auctions and Bronze each have a button you can put
   on an action bar (or a controller's crossbar), so you don't need the commands:
 
     Options > AddOns > Quiet > the addon's name > "Put on my bar"

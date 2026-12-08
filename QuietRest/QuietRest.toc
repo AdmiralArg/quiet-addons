@@ -1,0 +1,12 @@
+## Interface: 16001, 16002, 16003, 16100, 16101, 16200
+## Title: Quiet Rest
+## Category: Quiet
+## IconTexture: Interface\Icons\Spell_Nature_Sleep
+## Notes: Rest in your Cozy Sleeping Bag and keep still: after 10 seconds the camera drifts slowly around your character, the interface fades away and thin black bars come in, like a pause screen. Well-Rested stacks, party chat and whispers show at the bottom without ending it. Move, press a key, click or fight and your camera is back where it was. /qrest
+## Author: Aslak
+## Version: 0.2.0
+## X-License: MIT
+## SavedVariables: QuietRestDB
+
+QuietKit.lua
+QuietRest.lua

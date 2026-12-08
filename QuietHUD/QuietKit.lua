@@ -39,7 +39,7 @@
 --                drags onto an action bar; "Put on my bar" puts it in an empty slot you can see.
 -- }
 -- QuietKit.Refresh(key) draws a page's values again after they changed elsewhere (a command, a key).
-local VERSION = 16
+local VERSION = 17
 
 local kit = _G.QuietKit
 if kit and (kit.version or 0) >= VERSION then return end
@@ -71,6 +71,14 @@ kit.catalog = {
         icon = "Interface\\Icons\\Ability_Spy",
         about = "Each zone's level range, on the world map.",
         start = "Works by itself: point at a zone on the world map." },
+    { addon = "QuietFlights", title = "Quiet Flights", command = "/qflights", group = 1,
+        icon = "Interface\\GossipFrame\\TaxiGossipIcon",
+        about = "Every flight master on the map: green where you have the flight point, red where you don't yet.",
+        start = "Works by itself. The gear beside Quests on the world map turns it off or shows only the missing." },
+    { addon = "QuietRest", title = "Quiet Rest", command = "/qrest", group = 1,
+        icon = "Interface\\Icons\\Spell_Nature_Sleep",
+        about = "Keep still in your sleeping bag: the camera drifts round you, like a pause screen.",
+        start = "Works by itself: unroll your Cozy Sleeping Bag, stand in it and let go of the keys." },
     { addon = "QuietBags", title = "Quiet Bags", command = "/qbags", group = 2,
         icon = "Interface\\Icons\\INV_Misc_Bag_08",
         about = "What your other characters carry: bags, bank and mail.",
@@ -95,6 +103,10 @@ kit.catalog = {
         icon = "Interface\\Icons\\INV_Misc_Coin_01",
         about = "Steady gold from the auction house, on the characters you choose.",
         start = "Choose its characters in its settings; there are its buttons for your bar too." },
+    { addon = "QuietBronze", title = "Quiet Bronze", command = "/qbronze", group = 2,
+        icon = "Interface\\Icons\\Trade_Mining",
+        about = "The bronze round in big buttons: buy copper and tin, smelt bronze, post it, take the gold.",
+        start = "Its macro for your bar: its settings. Press it to show the buttons, again to hide them." },
 }
 
 local function Resolve(v)

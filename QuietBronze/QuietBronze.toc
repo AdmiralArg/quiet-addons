@@ -1,0 +1,14 @@
+## Interface: 16001, 16002, 16003, 16100, 16101, 16200
+## Title: Quiet Bronze
+## Category: Quiet
+## IconTexture: Interface\Icons\Trade_Mining
+## Notes: The bronze round in big buttons, for playing from your phone: buy copper and tin, smelt bronze, post it all, take the gold from the mail. With a calculator of what it costs and earns. Hidden until you press its macro (/qbronze).
+## Author: Aslak
+## Version: 0.3.8
+## X-License: MIT
+## SavedVariables: QuietBronzeDB
+## SavedVariablesPerCharacter: QuietBronzeCharDB
+
+QuietKit.lua
+QuietBronze.lua
+options.lua

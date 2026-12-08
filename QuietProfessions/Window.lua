@@ -229,13 +229,9 @@ local function FirstRows(step, entry, rows)
     end
 end
 
--- What's planned, in all, at the top of the route: the gold it takes, then how much of each thing ("a little
--- indicator of what the total amounts of things would be, and the total amount of Gold I'd have to use"). By the
--- same count as the To buy tab (ns.Needs): every material the planned steps take, yours and bought alike, the most
--- first, as many to a line as fit; under each line, what of it is still to buy. The gold is what's to buy and learn.
-local SUM_LINE = 70 -- (letters of materials on a line: more would be cut off)
-
--- What the planned steps cost in all: to buy, to learn (ns.Needs's lists, as the To buy tab shows them)
+-- What's planned, in all: one row at the top of the route, "a little indicator" (the user's words). Its sum is
+-- the gold (what's to buy and learn); every amount, a line each, is in its tooltip. (It was a row and then a row
+-- for every few materials, six of them, pushing the route off the page: not little.)
 local function PlannedCost(needs)
     local buy, learn = 0, 0
     for _, e in ipairs(needs.items) do buy = buy + e.cost end
@@ -249,52 +245,33 @@ local function PlannedRows(plan, rows)
     local buy, learn = PlannedCost(needs)
     local list = {}
     for _, e in ipairs(needs.items) do
-        list[#list + 1] = { id = e.id, need = e.need, buy = e.auction + e.vendor + e.beyond + e.guess, cost = e.cost }
+        list[#list + 1] = { id = e.id, need = e.need, buy = e.auction + e.vendor + e.beyond + e.guess }
     end
     table.sort(list, function(a, b)
         if a.need ~= b.need then return a.need > b.need end
         return a.id < b.id
     end)
-    -- (the tooltip: a line a thing, with what of it is yours)
-    local tip = { "What the planned steps take in all, whether you have it or buy it. The gold is for what's to buy "
-        .. "and learn: the To buy tab has that list." }
-    for i = 1, math.min(14, #list) do
-        local e = list[i]
-        tip[#tip + 1] = "  " .. e.need .. " " .. ns.PlainName(e.id) .. ": " .. (e.buy == 0 and "yours"
-            or (e.buy < e.need and ((e.need - e.buy) .. " yours, ") or "") .. "buy " .. e.buy .. " (" .. ns.Money(e.cost) .. ")")
+    local tip = { "What the planned steps take in all, yours and bought alike:" }
+    for _, e in ipairs(list) do
+        tip[#tip + 1] = "  " .. e.need .. " " .. ns.PlainName(e.id)
+            .. (e.buy > 0 and ("  (buy " .. e.buy .. ")") or "")
     end
-    if #list > 14 then tip[#tip + 1] = "  and " .. (#list - 14) .. " more" end
-
+    tip[#tip + 1] = " "
+    tip[#tip + 1] = "The gold is what's to buy and learn: the To buy tab has that list."
     local last = needs.last
     local to = last.kind == "gear" and last.at or last.to
     local pay = buy + learn
     local parts = {}
     if buy >= 1 then parts[#parts + 1] = ns.Money(buy) .. " to buy" end
     if learn >= 1 then parts[#parts + 1] = ns.Money(learn) .. " to learn" end
+    parts[#parts + 1] = #list .. (#list == 1 and " material" or " materials") .. ": point here"
     rows[#rows + 1] = {
         title = "|cff80ff80Planned in all|r   skill " .. plan.input.skill .. " to " .. to .. ", " .. needs.planned
             .. (needs.planned == 1 and " step" or " steps"),
-        sub = #parts > 0 and table.concat(parts, ", ") or "nothing to buy or learn: it's all yours",
+        sub = table.concat(parts, ", "),
         right = pay >= 1 and ns.Money(pay) or "|cff80ff80you have it|r",
         tip = tip,
     }
-    local line, some, length, said = {}, {}, 0, false
-    local function Flush()
-        if #line == 0 then return end
-        rows[#rows + 1] = { wide = true,
-            title = (said and "|cff999999and|r   " or "|cff999999Takes|r   ") .. table.concat(line, ", "),
-            sub = #some > 0 and ("buy " .. table.concat(some, ", ")) or "yours already",
-            tip = tip }
-        line, some, length, said = {}, {}, 0, true
-    end
-    for _, e in ipairs(list) do
-        local text = e.need .. " " .. ns.PlainName(e.id)
-        if #line > 0 and length + #text + 2 > SUM_LINE then Flush() end
-        line[#line + 1] = text
-        length = length + #text + 2
-        if e.buy > 0 then some[#some + 1] = e.buy .. " " .. ns.PlainName(e.id) end
-    end
-    Flush()
 end
 
 local function RouteRows(plan)

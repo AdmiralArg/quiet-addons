@@ -1,0 +1,15 @@
+## Interface: 16001, 16002, 16003, 16100, 16101, 16200
+## Title: Quiet Flights
+## Category: Quiet
+## IconTexture: Interface\GossipFrame\TaxiGossipIcon
+## Notes: Every flight master of your side on the world map and the zone maps: green where this character has the flight point, red where it hasn't yet. The gear beside "Quests" on the world map has Show Flight Points and Only Flight Points to Get; /qflights lists the missing ones by name. A flight point turns green once a flight master's map has listed it.
+## Author: Aslak
+## Version: 0.1.0
+## X-License: MIT
+## SavedVariables: QuietFlightsDB
+## SavedVariablesPerCharacter: QuietFlightsCharDB
+## OptionalDeps: Polestar, ForeverDungeonJournal
+
+QuietKit.lua
+Data.lua
+QuietFlights.lua
