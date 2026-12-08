@@ -54,22 +54,23 @@ local function Pending()
     return me.pending
 end
 
--- How many of an item were bought here and haven't been seen at a mailbox yet
+-- How many of an item are on their way to this character's mailbox: bought at the auction house since it was last
+-- seen (by this addon, Quiet Bronze or the game's own window: the kit notes every purchase, QuietKit.Stock.Bought),
+-- and mailed here by another of yours (pending)
 function ns.OnItsWay(id)
+    local stock = QuietKit.Stock
+    local bought = stock and stock.Bought and stock.Bought(id) or 0
     local p = Pending()[id]
-    if not p then return 0 end
+    if not p then return bought end
     if time() - p.at > PENDING_DAYS * 86400 then
         Pending()[id] = nil
-        return 0
+        return bought
     end
-    return p.n
+    return bought + p.n
 end
 
 local function NoteBought(id, qty)
-    local pending = Pending()
-    local p = pending[id] or { n = 0 }
-    p.n, p.at = p.n + qty, time()
-    pending[id] = p
+    -- (on its way: the kit notes the purchase itself, QuietKit.Stock.Bought)
     -- (and the listings bought are gone from the ones remembered)
     local looked = ns.Market().looked[id]
     local left = qty
@@ -211,7 +212,8 @@ function ns.QuickBuy(id, qty, each)
         if type(left) == "number" and left <= 0 then
             -- (that price ran out: asked again, and a press more pays)
             Quote()
-        elseif buy.total > (tonumber(Plain(GetMoney())) or 0) then
+        elseif buy.total > (tonumber(Plain(GetMoney())) or 0) - (ns.KEEP or 10000) then
+            -- (1g always stays: the deposits to post with)
             Reset("not enough gold for that.")
         else
             buy.step, buy.at, buy.money = "buying", GetTime(), tonumber(Plain(GetMoney())) or 0

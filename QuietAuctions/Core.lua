@@ -544,9 +544,11 @@ end
 -- A character that had used Quiet Auctions before roles came starts with auctions (and crafting, if its recipes were
 -- noted), so nothing changes for it. A new character starts with neither.
 local roles = {}
+local standDown = false -- (Quiet Bronze is shown: Quiet Auctions rests, as with neither role, until it's hidden)
 
 -- role: "auctions", "crafting", or "any" (either)
 function ns.Does(role)
+    if standDown then return false end
     if role == "any" then return (roles.auctions or roles.crafting) and true or false end
     return roles[role] and true or false
 end
@@ -611,6 +613,22 @@ end
 
 -- From the settings page. (Takes hold at once; at an auction house, vendor or mailbox already open, from the next
 -- visit.)
+-- Quiet Bronze shown (on) or hidden: Quiet Auctions rests meanwhile (listens to nothing, opens nothing, searches
+-- nothing), then carries on, knowing which windows are open now
+function QuietAuctionsStandDown(on)
+    standDown = on and true or false
+    Tune()
+    if standDown then
+        ns.at.auction, ns.at.merchant, ns.at.mail = false, false, false
+        if ns.HideWindow then ns.HideWindow() end
+    elseif roles.auctions then
+        ns.at.auction = (AuctionHouseFrame and AuctionHouseFrame:IsShown()) and true or false
+        ns.at.mail = (MailFrame and MailFrame:IsShown()) and true or false
+    end
+    ns.Changed()
+    ns.Refresh()
+end
+
 function ns.SetRoles(auctions, crafting)
     roles.auctions, roles.crafting = auctions or nil, crafting or nil
     ns.Char().roles = { auctions = roles.auctions, crafting = roles.crafting }
@@ -674,6 +692,8 @@ local function Help()
     print("  /qah sell  at a vendor: sells what was bought for vendoring (never anything else)")
     print("  /qah collect  at a mailbox: takes gold and items until the bags are full (again stops it)")
     print("  /qah takedown  checks whether anyone lists your auctions for less; again takes one down (deposit lost)")
+    print("  /qah earnings  what buying and selling materials earns you, day by day and week by week")
+    print("  /qah postall  what Post puts up all of, every time;  /qah postall <item link>  marks it or takes it off")
     print("  /qah keep  what Post never puts up;  /qah keep <item link>  keeps it or forgets it;  /qah keep clear")
     print("  /qah vendor <item link>  sell it to a vendor, not at auction (again: back to the auction house)")
     print("  /qah resale on | off  Buy also gets gear under its usual auction price, to resell (risky; off)")
@@ -770,6 +790,11 @@ SlashCmdList.QUIETAUCTIONS = function(msg)
         else
             ns.Print("/qah vendor <item link> (shift-click the item into the chat line).")
         end
+    elseif msg == "earnings" or msg == "earned" then
+        if ns.ShowTab and ns.Does("any") then ns.ShowTab("earnings") end
+    elseif msg:match("^postall") then
+        ns.PostAllCommand(strtrim(msg:sub(8)))
+        if ns.ShowTab and ns.Does("any") then ns.ShowTab("post") end
     elseif msg:match("^keep") then
         ns.KeepCommand(strtrim(msg:sub(5)))
         if ns.ShowTab and ns.Does("any") then ns.ShowTab("post") end

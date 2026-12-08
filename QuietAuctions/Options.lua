@@ -159,14 +159,12 @@ function ns.RegisterPage()
         end,
         command = "/qah",
         db = function() return ns.DB().kit end,
-        news = { version = "0.3.0", text = "A new Crates tab (or /qah crates): for every profession crate (Waylaid "
-            .. "Crate), the bundles that fill it, cheapest first at today's auction prices, with what crafting it "
-            .. "would cost where you know the recipe. Crates in your bags come first, with every bundle. And a "
-            .. "button on the minimap opens and closes the window (turn it off on the settings page). At the "
-            .. "auction house, a click on a line in its lists opens that item's listings. Item tooltips show the "
-            .. "last scan's price. And a Plan tab: add what you want (\"Plan this\" under a profession window, or "
-            .. "the Plan buttons in Crafting and Crates), and it says what you have on which character, what to make, "
-            .. "and what to buy." },
+        news = { version = "0.3.7", text = "A new Earnings tab (or /qah earnings): what buying and selling "
+            .. "profession materials (ore, bars, cloth, herbs and other trade goods) earns you, for all your "
+            .. "characters: this week, last week, each day, each week and each material, with gold bought, sold and "
+            .. "paid in deposits, and the net. Buys on the game's own auction pages count too. It counts from now "
+            .. "on. And Post all: press All on a stack's row in the Post tab (or /qah postall <item link>), and Post "
+            .. "puts up every one of that item each time, right after your BoEs." },
         items = items,
     })
 end

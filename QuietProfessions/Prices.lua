@@ -7,7 +7,8 @@
 --    looked up, one search a second or so, and its listings kept (QuietProfessionsDB.markets). Only a look: nothing
 --    is bought.
 --  * Quiet Auctions' own scans, if that addon is on: the cheapest price and how many were listed, read from its
---    saved table (it has no more than that, so a big order is reckoned dearer beyond what was listed).
+--    saved table (it has no more than that, so a big order is reckoned dearer beyond what was listed). A scan
+--    of a part of the house says nothing of what it didn't see: that stays as the last whole scan saw it.
 --  * no price at all: a guess from what a vendor pays, and the window says so.
 -- Vendors: what Data\ says is always in stock (flux, coal, thread...), and what a vendor was seen to sell without
 -- a limit while this was on.
@@ -39,31 +40,59 @@ function ns.Market()
     return market
 end
 
--- Quiet Auctions' memory of an item: the cheapest for one, how many, when, and whether that was its last scan.
+-- What Quiet Auctions remembers of an item: { scan, cheapest for one, quantity, scan, ... }, or nil.
 -- (Its saved lines are numbers in base 36, "first scan, then scan price quantity ..."; tables once it unpacked them.)
+local function QuietHistory(p)
+    if type(p) == "string" then
+        local h = {}
+        for word in p:gmatch("%w+") do h[#h + 1] = tonumber(word, 36) end
+        table.remove(h, 1) -- (the scan it was first seen in)
+        return h
+    end
+    return type(p) == "table" and type(p.h) == "table" and p.h or nil
+end
+
+-- The last of Quiet Auctions' scans that saw the whole auction house. Not every scan does: a look at a few pages,
+-- or one cut short by closing the window, sees a part of it, and what such a scan didn't see may be listed as
+-- before (Mithril Ore was "not listed" after every such scan, and nothing was reckoned of buying it to smelt).
+-- A whole one: it saw nearly as many items as the most any remembered scan did. Counted once for each new scan.
+local WHOLE = 0.8
+local wholeOf, wholeAt, whole = nil, -1, 0
+local function WholeScan(market)
+    local last = market.scanNo or 0
+    if wholeOf == market and wholeAt == last then return whole end
+    local seen, most = {}, 0
+    for _, p in pairs(market.prices) do
+        local h = QuietHistory(p)
+        for i = 1, h and #h or 0, 3 do
+            local s = h[i]
+            if s then
+                seen[s] = (seen[s] or 0) + 1
+                if seen[s] > most then most = seen[s] end
+            end
+        end
+    end
+    wholeOf, wholeAt, whole = market, last, 0
+    for s, n in pairs(seen) do
+        if n >= most * WHOLE and s > whole then whole = s end
+    end
+    return whole
+end
+
+-- Quiet Auctions' memory of an item: the cheapest for one, how many, when, and whether it's listed as far as the
+-- scans know: seen in the last scan of the whole house, or in one since.
 local function QuietPrice(id)
     local markets = type(QuietAuctionsDB) == "table" and QuietAuctionsDB.markets
     if type(markets) ~= "table" then return nil end
     local market = markets[MarketKey()]
     if type(market) ~= "table" or type(market.prices) ~= "table" then return nil end
-    local p = market.prices[id]
-    if not p then return nil end
-    local scan, price, qty
-    if type(p) == "string" then
-        local words = {}
-        for word in p:gmatch("%w+") do words[#words + 1] = word end
-        local n = #words
-        if n < 4 then return nil end
-        scan, price, qty = tonumber(words[n - 2], 36), tonumber(words[n - 1], 36), tonumber(words[n], 36)
-    elseif type(p) == "table" and type(p.h) == "table" then
-        local h = p.h
-        local n = #h
-        if n < 3 then return nil end
-        scan, price, qty = h[n - 2], h[n - 1], h[n]
-    end
+    local h = QuietHistory(market.prices[id])
+    local n = h and #h or 0
+    if n < 3 then return nil end
+    local scan, price, qty = h[n - 2], h[n - 1], h[n]
     if not (scan and price and price > 0) then return nil end
     local at = type(market.scanAt) == "table" and market.scanAt[scan] or nil
-    return price, qty or 0, at, scan == market.scanNo
+    return price, qty or 0, at, scan >= WholeScan(market)
 end
 
 -- What a vendor sells one for, always in stock (nil: none does)
@@ -90,14 +119,14 @@ function ns.PriceOf(id)
     local now = time()
     local looked = ns.Market().looked[id]
     local lookedAt = looked and now - looked.at < LOOKED_DAYS * 86400 and looked.at or nil
-    local qPrice, qQty, qAt, qLatest = QuietPrice(id)
+    local qPrice, qQty, qAt, qListed = QuietPrice(id)
     if qAt and now - qAt > QUIET_DAYS * 86400 then qAt = nil end
     if lookedAt and (not qAt or lookedAt >= qAt) then
         price.rows, price.at, price.source = looked.r, lookedAt, "looked"
         price.guess = looked.r[1]
     elseif qAt then
-        -- (not in its last scan: none listed then, but its price is the best guess)
-        if qLatest and qQty > 0 then price.rows = { qPrice, qQty } end
+        -- (not seen by the last scan of the whole house: none listed then, but its price is the best guess)
+        if qListed and qQty > 0 then price.rows = { qPrice, qQty } end
         price.at, price.source, price.guess = qAt, "scan", qPrice
     end
     if not price.guess then
@@ -116,14 +145,7 @@ local function QuietUsual(id)
     if type(markets) ~= "table" then return nil end
     local market = markets[MarketKey()]
     if type(market) ~= "table" or type(market.prices) ~= "table" then return nil end
-    local p = market.prices[id]
-    local numbers = {}
-    if type(p) == "string" then
-        for word in p:gmatch("%w+") do numbers[#numbers + 1] = tonumber(word, 36) end
-        table.remove(numbers, 1) -- (the scan it was first seen in)
-    elseif type(p) == "table" and type(p.h) == "table" then
-        numbers = p.h
-    end
+    local numbers = QuietHistory(market.prices[id]) or {}
     local prices = {}
     for i = 2, #numbers, 3 do prices[#prices + 1] = numbers[i] end
     if #prices == 0 then return nil end
@@ -146,7 +168,8 @@ function ns.SaleOf(id)
     for i = 2, #price.rows, 2 do listed = listed + price.rows[i] end
     local it = ns.items[id]
     local gear = it and (it.kind == 2 or it.kind == 4)
-    return { price = math.max(0, cheapest - 1) * CUT, units = gear and 1 or 5, listed = listed, at = price.at,
+    -- (sold at the cheapest price itself: Forever's auction house sells the newest listing first at one price)
+    return { price = cheapest * CUT, units = gear and 1 or 5, listed = listed, at = price.at,
         source = price.source }
 end
 
@@ -324,6 +347,8 @@ end
 -- Looks these items up, in this order
 function ns.StartLookups(ids)
     if not (atAuction and AH and AH.SendSearchQuery and AH.MakeItemKey) then return false end
+    -- (Quiet Bronze shown: it does the looking up, and two at once trip the auction house's limits)
+    if QuietBronzeActive then return false end
     queue, total, done, missed, cur = {}, #ids, 0, 0, nil
     for i, id in ipairs(ids) do queue[i] = id end
     if total == 0 then return false end

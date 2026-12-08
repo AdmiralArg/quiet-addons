@@ -7,7 +7,7 @@
 --  * what the auction house asks, listing by listing (Check prices at the auction house; Quiet Auctions' scans
 --    too, if it's on), and what vendors sell;
 --  * which recipes you know, and what the ones you don't would cost to learn;
---  * what of it your characters could wear: gear worth making on the way is put into the route;
+--  * what of it the character you're on could wear: gear worth making on the way is put into the route;
 --  * and, for a cook, what of it suits your class to eat (Food.lua): strength for a warrior, not spirit.
 -- and works out which recipe to make at each skill point (Solver.lua). /qprof opens the window.
 --
@@ -57,6 +57,7 @@ end
 --               skills = { [profession] = { level, max } }, known = { [profession] = { [spell] = true } },
 --               gear = { [slot] = link }, make = { [spell:who] = true / false (gear asked for, or turned down),
 --                 or a number (so many of a food to make) },
+--               skip = { [spell] = true } (recipes you passed over: not gear to make, not learned for the route),
 --               planTo = { [profession] = place on the route } (how far you mean to go now: Plan.lua),
 --               kept = { [profession] = { [skill] = spell } } (the recipe each planned point keeps),
 --               pending = { [item] = { n, at } } (bought here, or mailed here by another of your characters, and
@@ -296,6 +297,7 @@ function ns.Me()
     me.known = me.known or {}
     me.gear = me.gear or {}
     me.make = me.make or {}
+    me.skip = me.skip or {}
     me.goal = me.goal or {}
     return me
 end
@@ -498,7 +500,8 @@ end
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "SKILL_LINES_CHANGED", "CHAT_MSG_SKILL", "TRADE_SKILL_SHOW",
     "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED", "NEW_RECIPE_LEARNED", "PLAYER_EQUIPMENT_CHANGED",
-    "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "PLAYERBANKSLOTS_CHANGED", "MAIL_SHOW" }) do
+    "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "PLAYERBANKSLOTS_CHANGED", "MAIL_SHOW",
+    "PLAYER_MONEY" }) do
     pcall(events.RegisterEvent, events, event)
 end
 
@@ -525,6 +528,11 @@ events:SetScript("OnEvent", function(_, event)
         end)
     elseif event == "SKILL_LINES_CHANGED" or event == "CHAT_MSG_SKILL" then
         Soon("skills", 0.5, ns.ReadSkills)
+    elseif event == "PLAYER_MONEY" then
+        -- (what's to buy for smelting fits the gold you have: the window, not the route, follows it)
+        Soon("money", 0.5, function()
+            if ns.RefreshWindow then ns.RefreshWindow() end
+        end)
     elseif event == "MAIL_SHOW" then
         -- (what another of your characters is waiting for from this one)
         After(1, function()

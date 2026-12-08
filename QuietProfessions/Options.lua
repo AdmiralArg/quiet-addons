@@ -9,12 +9,23 @@ QuietKit.Register({
     title = "Quiet Professions",
     icon = "Interface\\Icons\\Trade_BlackSmithing",
     about = "The cheapest way to level a profession from where you are: reckoned from what you have in bags and bank, "
-        .. "what the auction house asks today and which recipes you know, with the gear worth making for your "
-        .. "characters put in on the way. It also says which plans are worth getting, what sells for more than it "
+        .. "what the auction house asks today and which recipes you know, with the gear worth making for the "
+        .. "character you're on put in on the way. It also says which plans are worth getting, what sells for more than it "
         .. "costs to make, and for the steps you plan, what your other characters should mail you and what to buy "
         .. "(two presses at the auction house). A tool a recipe needs (a runed rod, a spanner) is on the route once, "
         .. "before the first step that needs it; the basic ones (a hammer, flint and tinder) count as yours. For Blacksmithing, Tailoring, Leatherworking, Engineering, "
         .. "Enchanting, Alchemy, Mining, Cooking and First Aid.",
+    news = {
+        version = "0.8.5",
+        text = "The route makes what turns yellow first, first: the recipes that stay orange wait, in what you've "
+            .. "planned too, so nothing has gone green by the time you get to it. Green is now what your "
+            .. "profession window shows green, and a planned recipe that has gone green there is swapped for "
+            .. "another. Also new: Skip on the Gear and To buy tabs passes over what you can't get or don't want, "
+            .. "what a step needs first has lines of its own above it, and the Smelt tab says which ores aren't "
+            .. "worth buying to smelt. With steps planned, the route starts with what they take in all: the "
+            .. "gold, and how much of each thing. The To buy tab and the First lines are only for what you've "
+            .. "planned, and the Gear tab lists only the character you're on.",
+    },
     how = function()
         if QuietKit.PadMode() then
             return 'Put the "' .. MACRO .. '" macro (below) on your crossbar: it opens the route. Open your '

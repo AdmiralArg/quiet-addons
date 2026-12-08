@@ -264,8 +264,11 @@ local function BuildInput(profID, goal)
         if not copy.known then
             local why
             copy.learnCost, copy.learnHow, why = ns.LearnCost(r)
+            -- (passed over, Skip: not to be learned, so nothing counts on it, and it's no plan worth getting)
+            local skipped = ns.Skipped(r)
+            if skipped then copy.learnCost, copy.learnHow = nil, nil end
             -- (out of reach now, but it would give points on this route: is it worth getting? Solver.Worth says)
-            if not copy.learnCost and r.spec == 0 and r.grey > skill and r.learn < goal then
+            if not copy.learnCost and not skipped and r.spec == 0 and r.grey > skill and r.learn < goal then
                 meta.missing[#meta.missing + 1] = { r = copy, why = why }
             end
         end
@@ -338,7 +341,8 @@ local function BuildInput(profID, goal)
     end
     -- Green recipes (a point less than every other making) are passed over while a yellow or orange one gives
     -- points: cheaper on average, by the sums, but a run of bad luck eats the materials bought for it
-    if not ns.Setting("greens") then input.minChance = 0.5 + 1e-6 end
+    -- (green as the game shows it, which is a point earlier than an even chance: Solver.Green)
+    if not ns.Setting("greens") then input.minChance, input.noGreens = 0.5 + 1e-6, true end
     -- The points you planned keep the recipe they had then: new prices don't move them (me.kept, set by Plan)
     local kept = type(me.kept) == "table" and me.kept[profID]
     if type(kept) == "table" then
@@ -394,6 +398,17 @@ function ns.Plan()
         end
         job = { plan = plan, co = coroutine.create(function()
             local out = ns.Solver.Solve(input)
+            -- (planned points the route put in another order among themselves are kept in that order from now on)
+            local kept = type(me.kept) == "table" and me.kept[profID]
+            if type(kept) == "table" then
+                for _, step in ipairs(out.steps) do
+                    if step.kind == "level" and step.fixed then
+                        for at = step.from, step.to - 1 do
+                            if kept[at] then kept[at] = step.r.id end
+                        end
+                    end
+                end
+            end
             -- (the cheapest route too, where this one makes food to eat instead: to say what that costs)
             if out.preferred then
                 out.plain = ns.Solver.Solve(setmetatable({ prefer = false }, { __index = input }))
@@ -798,7 +813,33 @@ function ns.Needs(plan)
             from[name] = {}
             for _, each in ipairs(list) do from[name][each.id] = each.n end
         end
-        sends[myKey] = { to = me.name, realm = me.realm, faction = me.faction, at = time(), from = from, buy = shop }
+        -- (and what it's all for, so the list makes sense over there: the steps planned, and which of them each
+        -- thing goes into. Copper ore for a breastplate says nothing by itself.)
+        local steps, what = {}, {}
+        for _, step in ipairs(chosen) do
+            if not step.r.stub then
+                steps[#steps + 1] = { name = step.r.name,
+                    n = step.kind == "level" and ns.Makings(step) or (step.crafts or 1) }
+            end
+        end
+        for id, list in pairs(uses) do
+            local names, seen = {}, {}
+            for _, use in ipairs(list) do
+                local name = use.step.r.name
+                if name ~= "" and not seen[name] then
+                    seen[name] = true
+                    names[#names + 1] = name
+                end
+            end
+            what[id] = names
+        end
+        for _, fee in ipairs(needs.fees) do
+            if fee.r.plan ~= 0 then what[fee.r.plan] = { fee.r.name } end
+        end
+        local last = needs.last
+        sends[myKey] = { to = me.name, realm = me.realm, faction = me.faction, at = time(), from = from, buy = shop,
+            prof = plan.prof, skill = plan.input.skill, upTo = last.kind == "gear" and last.at or last.to,
+            steps = steps, what = what }
     else
         sends[myKey] = nil
     end
@@ -808,8 +849,9 @@ end
 
 -- What your other characters' planned steps need from this one (the Mail tab's list): what it has that they
 -- asked for, and what they'd have to buy, which this character can buy for them instead:
--- { { to, key (whose list it is), items = { { id, n (here, to mail), bags, mail, pending (bought, on its way to
---     the mailbox), bank, buy (still to buy) } } } }
+-- { { to, key (whose list it is), prof, skill, upTo, steps = { { name, n } } (what they planned to make: nil on a
+--     list written before 0.8.2), items = { { id, n (here, to mail), bags, mail, pending (bought, on its way to
+--     the mailbox), bank, buy (still to buy), what = { the names of what it goes into } or nil } } } }
 -- What's here is taken from the bags first, then the mailbox, then the bank.
 function ns.SendsFromMe()
     local me, myKey = ns.Me(), ns.MyKey()
@@ -835,14 +877,17 @@ function ns.SendsFromMe()
                     left = left - use
                     return use
                 end
-                local e = { id = id }
+                local e = { id = id, what = type(s.what) == "table" and s.what[id] or nil }
                 e.bags, e.mail, e.pending, e.bank = Use(have.bags), Use(have.mail), Use(have.pending), Use(have.bank)
                 e.n = e.bags + e.mail + e.pending + e.bank
                 e.buy = math.min(left, toBuy)
                 if e.n + e.buy > 0 then items[#items + 1] = e end
             end
             table.sort(items, function(a, b) return a.id < b.id end)
-            if #items > 0 then list[#list + 1] = { to = s.to or key, key = key, items = items } end
+            if #items > 0 then
+                list[#list + 1] = { to = s.to or key, key = key, items = items, prof = s.prof, skill = s.skill,
+                    upTo = s.upTo, steps = type(s.steps) == "table" and s.steps or nil }
+            end
         end
     end
     table.sort(list, function(a, b) return tostring(a.to) < tostring(b.to) end)

@@ -39,7 +39,7 @@
 --                drags onto an action bar; "Put on my bar" puts it in an empty slot you can see.
 -- }
 -- QuietKit.Refresh(key) draws a page's values again after they changed elsewhere (a command, a key).
-local VERSION = 15
+local VERSION = 16
 
 local kit = _G.QuietKit
 if kit and (kit.version or 0) >= VERSION then return end
@@ -1499,7 +1499,9 @@ local function Seen(value)
     return value
 end
 
-local STOCK_PLACES = { "bags", "bank", "mail" } -- (where a character's things are written down: the Stock, below)
+-- (where a character's things are written down: the Stock, below. "bought": at the auction house, since its
+-- mailbox was last seen)
+local STOCK_PLACES = { "bags", "bank", "mail", "bought" }
 
 local function LoggedIn()
     return kit.loggedIn or (IsLoggedIn and IsLoggedIn()) or false
@@ -1599,6 +1601,9 @@ end
 --   QuietKit.Stock.BankIDs() the containers that are its bank
 --   QuietKit.Stock.MyKey()   this character's "Name-Realm" (the realm as QuietKit.Realm names it); nil until the
 --                            game has logged it in
+--   QuietKit.Stock.Bought(id) how many of an item this character bought at the auction house (by any Quiet addon
+--                            or the game's own window) since its mailbox was last seen: on its way to the mail.
+--                            Once the mailbox is seen they're in its "mail" place, and this is 0 again.
 --   QuietKit.Stock.version   goes up whenever anything was read anew
 --   QuietKit.Stock.Touch()   (for Quiet Bags: its own records changed)   QuietKit.Stock.Forget(key)
 ---------------------------------------------------------------------------
@@ -1903,6 +1908,33 @@ local function StockMail()
         end
     end
     StockKeep("mail", items)
+    -- (what was bought is in the mailbox now, counted there)
+    StockKeep("bought", {})
+end
+
+-- A purchase at the auction house that went through: on its way to the mailbox
+local function StockBought(id, qty)
+    local me = StockMine()
+    if not me or type(id) ~= "number" or type(qty) ~= "number" or qty <= 0 then return end
+    local items = {}
+    local old = me.bought
+    if type(old) == "table" and type(old.items) == "table" then
+        for k, n in pairs(old.items) do items[k] = type(n) == "table" and tonumber(n.count) or tonumber(n) end
+    end
+    items[id] = (items[id] or 0) + qty
+    StockKeep("bought", items)
+end
+
+function Stock.Bought(id)
+    local key = Stock.MyKey()
+    local mine = key and Stock.Chars()[key]
+    local item = mine and mine.bought and mine.bought.items[id]
+    return item and tonumber(item.count) or 0
+end
+
+-- (what was asked for when paying: the auction house's answer says whether it went through)
+function Stock.OnConfirm(id, qty)
+    Stock.buying = { id = Seen(id), qty = Seen(qty), at = GetTime() }
 end
 
 local function StockOpenBank()
@@ -1935,6 +1967,12 @@ function Stock.OnEvent(_, event, arg)
         StockMail()
     elseif event == "MAIL_CLOSED" then
         Stock.mailOpen = false
+    elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
+        local b = Stock.buying
+        Stock.buying = nil
+        if b and GetTime() - b.at < 60 then StockBought(b.id, b.qty) end
+    elseif event == "COMMODITY_PURCHASE_FAILED" then
+        Stock.buying = nil
     else
         -- The newer way the game says a bank or mailbox opened or closed
         local kinds = Enum and Enum.PlayerInteractionType
@@ -1957,6 +1995,19 @@ if not Stock.events then
         -- (pcall: a client that doesn't know an event refuses it)
         pcall(Stock.events.RegisterEvent, Stock.events, event)
     end
+end
+-- (added by a later copy than the one that made the frame: registered either way, once)
+if not Stock.buyEvents then
+    Stock.buyEvents = true
+    pcall(Stock.events.RegisterEvent, Stock.events, "COMMODITY_PURCHASE_SUCCEEDED")
+    pcall(Stock.events.RegisterEvent, Stock.events, "COMMODITY_PURCHASE_FAILED")
+end
+-- (every purchase paid, by any addon or the game's own window: what and how many)
+if not Stock.buyHooked and C_AuctionHouse and C_AuctionHouse.ConfirmCommoditiesPurchase and hooksecurefunc then
+    Stock.buyHooked = true
+    hooksecurefunc(C_AuctionHouse, "ConfirmCommoditiesPurchase", function(id, qty)
+        if Stock.OnConfirm then pcall(Stock.OnConfirm, id, qty) end
+    end)
 end
 -- (the newest copy's function answers: it's looked up on the table each time)
 Stock.events:SetScript("OnEvent", function(self, event, ...)

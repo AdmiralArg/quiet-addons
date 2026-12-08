@@ -419,6 +419,16 @@ function ns.Scan(manual)
     ns.Refresh()
 end
 
+-- For the other Quiet addons (Quiet Bronze): a full scan now, if one is allowed and none is running, so the price
+-- memory stays fresh when Quiet Auctions' own window isn't used. Only the full scan: the page-by-page one uses the
+-- browse list, which would get in the way of their searches. -> true if one started
+QuietAuctionsAPI = QuietAuctionsAPI or {}
+function QuietAuctionsAPI.FullScanIfReady()
+    if not (ns.at.auction and ns.HasAuctionAPI() and ns.FullScanReady()) then return false end
+    ns.Scan(false)
+    return true
+end
+
 -- What a press of Scan does now, as a sentence
 function ns.ScanLabel()
     if scan then return ns.ScanStatus(), false end

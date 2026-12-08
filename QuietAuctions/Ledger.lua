@@ -140,7 +140,7 @@ local function OnSale(itemName, count, money)
         -- (posted before the ledger, or by hand elsewhere: pure income)
         ns.AddProfit(nil, "own", money)
         ns.Log("own sale", nil, count, 0, money, money, itemName)
-        return
+        return nil
     end
     local profit = money - a.cost - a.deposits
     ns.AddProfit(a.id, a.own and "own" or "auction", profit)
@@ -149,6 +149,7 @@ local function OnSale(itemName, count, money)
     if char.forResale then char.forResale[a.id] = nil end
     ns.Say("Sold " .. a.qty .. " " .. ns.ItemName(a.id) .. " at auction: " .. ns.Money(money) .. " in, profit "
         .. ns.Money(profit) .. (a.own and " (your own)." or "."))
+    return a.id
 end
 
 local function OnReturned(id, count)
@@ -188,9 +189,8 @@ local function MailKey(i, what)
         .. what
 end
 
--- (only on a character that does the auction work: the others keep no ledger)
+-- (the ledger only on a character that does the auction work; the earnings (Earnings.lua) on any)
 local function TookMoney(i)
-    if not ns.Does("auctions") then return end
     local ok, _, _, _, _, money = pcall(GetInboxHeaderInfo, i)
     if not ok or not money or money <= 0 then return end
     local key = MailKey(i, "money")
@@ -199,7 +199,9 @@ local function TookMoney(i)
     local got, kind, itemName, _, _, _, _, _, _, _, _, count = pcall(GetInboxInvoiceInfo, i)
     if got and kind == "seller" and itemName then
         counted[key] = true
-        OnSale(itemName, type(count) == "number" and count > 0 and count or nil, money)
+        local id = ns.Does("auctions") and OnSale(itemName, type(count) == "number" and count > 0 and count or nil,
+            money) or nil
+        ns.EarnSale(id, itemName, money)
         ns.Refresh()
     end
 end

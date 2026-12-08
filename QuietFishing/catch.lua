@@ -93,6 +93,41 @@ local function Recent(key)
     return Held(key) or (at and at >= capturedAt - RECENT and at <= capturedAt + 0.2)
 end
 
+-- The hotkeys that press the macro: its own binding, and those of the action bar slots it's on (the buttons on
+-- screen, so the main bar's page and stance count)
+local BARS = { ActionButton = "ACTIONBUTTON", MultiBarBottomLeftButton = "MULTIACTIONBAR1BUTTON",
+    MultiBarBottomRightButton = "MULTIACTIONBAR2BUTTON", MultiBarRightButton = "MULTIACTIONBAR3BUTTON",
+    MultiBarLeftButton = "MULTIACTIONBAR4BUTTON", MultiBar5Button = "MULTIACTIONBAR5BUTTON",
+    MultiBar6Button = "MULTIACTIONBAR6BUTTON", MultiBar7Button = "MULTIACTIONBAR7BUTTON" }
+
+local function HoldsMacro(slot)
+    if not slot or not HasAction(slot) then return false end
+    local kind = GetActionInfo(slot)
+    return kind == "macro" and GetActionText(slot) == ns.MACRO
+end
+
+function ns.MacroKeys()
+    local found, seen = {}, {}
+    local function add(command)
+        for _, key in ipairs({ GetBindingKey(command) }) do
+            local base = key:match("([^%-]+)$")
+            if not seen[key] and base ~= "BUTTON1" and base ~= "BUTTON2" then
+                seen[key] = true
+                found[#found + 1] = key
+            end
+        end
+    end
+    add("MACRO " .. ns.MACRO)
+    for frame, command in pairs(BARS) do
+        for n = 1, 12 do
+            local b = _G[frame .. n]
+            local slot = b and (b.action or (b.GetAttribute and b:GetAttribute("action")))
+            if HoldsMacro(tonumber(slot)) then add(command .. n) end
+        end
+    end
+    return found
+end
+
 -- Which key made the press, worked out a frame after it (above): the action bar key (or the macro's own key
 -- binding), or the controller button pressed last. The controller press set on Improved Forever's Bindings tab
 -- first: that one alone (it's ours, switched there: ns.SetPadReel).
@@ -115,7 +150,13 @@ local function Resolve()
         local at = Recent(key) and (downAt[key] or capturedAt)
         if at and (not lastAt or at > lastAt) then last, lastAt = key, at end
     end
-    if last then keys[1] = last end
+    if last then
+        keys[1] = last
+        return
+    end
+    -- (no key seen going down: the game doesn't always say a key is held, so the hotkeys of every action bar
+    -- slot holding the macro, and the macro's own binding, are taken: one of them pressed it)
+    for _, key in ipairs(ns.MacroKeys()) do keys[#keys + 1] = key end
 end
 
 -- At the press: noted, worked out on the next frame (the poller), or sooner if the line is out already

@@ -16,10 +16,9 @@ QuietKit.Register({
     command = "/qnames",
     db = function() return QuietNamesDB end,
     news = {
-        version = "0.3.0",
-        text = "No Names is part of Quiet Names now: /dark, its key or the Hide Names macro, and in dungeons the "
-            .. "enemies' names can stay. The fonts 0.2 carried couldn't be shared, so names are in the game's own "
-            .. "until you pick a font: the game's, or one your other addons add.",
+        version = "0.3.2",
+        text = "Nameplates instead of names now covers everyone: friends and townsfolk far off no longer have a "
+            .. "name floating over them either. Near, their names are on their plates.",
     },
     items = {
         {
@@ -46,8 +45,8 @@ QuietKit.Register({
         {
             section = "Nameplates",
             label = "Nameplates instead of names",
-            tip = "Every enemy gets a nameplate, fighting or not, out to 60 yards, and there are no loose red names "
-                .. "beyond. Off puts back what you had.",
+            tip = "Everyone near gets a nameplate (enemies whether you're fighting them or not), and nobody further "
+                .. "off has a name floating over them. Your own name stays. Off puts back what you had.",
             get = function() return privateTable.PlatesOn() end,
             set = function(on)
                 if not privateTable.SetPlates(on) then

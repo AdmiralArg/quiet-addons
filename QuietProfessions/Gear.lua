@@ -1,8 +1,9 @@
--- Gear worth making on the way: what the profession makes that one of your characters could wear and that beats
+-- Gear worth making on the way: what the profession makes that the character you're on could wear and that beats
 -- what it wears now.
 --
--- For every character that has logged in with this on (its class, level and worn gear are kept), each weapon and
--- piece of armour the recipes make is weighed against what's worn in that slot:
+-- Only the character you're on (it listed every character of yours once, and the user: "Very hard to understand
+-- when all other characters keep getting in the way here"). Each weapon and piece of armour the recipes make is
+-- weighed against what's worn in that slot:
 --  * only what the class wears (its armour, mail before 40 and plate after for a warrior; its weapons) and is, or
 --    within a few levels will be, high enough to wear;
 --  * the heavier armour a class gets at 40 (plate for a warrior and a paladin, mail for a hunter and a shaman,
@@ -14,6 +15,8 @@
 -- What's chosen (your own best pieces by themselves: the best to wear now and the best that comes with the heavier
 -- armour; anything else with its Make button) is put into the route as one making each, as soon as the skill is there.
 -- Forever has changed some classes: if a weapon or armour kind is wrong for yours, Skip is one press.
+-- Skip passes a piece over for good (ns.SetSkipped): what you can't get (a plan behind a reputation the data
+-- doesn't know of) or don't want is no longer in the running, and the next best for its slot takes its place.
 local _, ns = ...
 
 local Plain, Call = ns.Plain, ns.Call
@@ -189,11 +192,11 @@ function ns.GearFor(profID, usable, upTo)
     for key, char in pairs(ns.MyChars()) do
         local class, level = char.class, char.level or 1
         local bySlot = {}
-        if class and WEIGHTS[class] and type(char.gear) == "table" then
+        if key == myKey and class and WEIGHTS[class] and type(char.gear) == "table" then
             for _, r in ipairs(prof.recipes) do
                 local it = r.item ~= 0 and ns.items[r.item]
                 if it and (it.kind == 2 or it.kind == 4) and SLOTS[it.slot] and r.learn <= upTo and usable(r)
-                    and (it.level <= level + AHEAD or ComesWithArmor(class, level, it)) and it.level >= level - BEHIND
+                    and not ns.Skipped(r) and (it.level <= level + AHEAD or ComesWithArmor(class, level, it)) and it.level >= level - BEHIND
                     and Wears(class, math.max(level, it.level), it) then
                     local new = Score(r.item, class)
                     local old, worn = Worn(char, it)
@@ -262,4 +265,44 @@ function ns.SetWanted(entry, on)
     if not me then return end
     me.make[entry.r.id .. ":" .. entry.key] = on and true or false
     ns.Changed()
+end
+
+-- ---------- passed over ----------
+-- A recipe you pressed Skip on: its piece is out of the running on the Gear tab (the next best for the slot takes
+-- its place), and while it isn't learned the route doesn't count on learning it either (Plan.lua). Until Unskip.
+function ns.Skipped(r)
+    local me = ns.Me()
+    return me ~= nil and me.skip[r.id] == true
+end
+
+function ns.SetSkipped(r, on)
+    local me = ns.Me()
+    if not me then return end
+    me.skip[r.id] = on and true or nil
+    if on then
+        -- (and whatever was asked for of it, for anyone: a Make pressed, so many of a food)
+        local mine = "^" .. r.id .. ":"
+        for key in pairs(me.make) do
+            if type(key) == "string" and key:find(mine) then me.make[key] = nil end
+        end
+    end
+    ns.Changed()
+end
+
+-- The recipes of a profession you passed over, by name: those that make a weapon or armour (gear: the Gear tab's),
+-- or the others you haven't learned (the To buy tab's, where what's to learn is listed). Each on one tab only: a
+-- piece skipped on the Gear tab was listed on To buy as well.
+function ns.SkippedOf(profID, gear)
+    local list = {}
+    local prof, me = ns.professions[profID], ns.Me()
+    if not prof or not me then return list end
+    for _, r in ipairs(prof.recipes) do
+        local it = r.item ~= 0 and ns.items[r.item]
+        local worn = it and (it.kind == 2 or it.kind == 4) or false
+        local mine
+        if gear then mine = worn else mine = not worn and not ns.Knows(r) end
+        if me.skip[r.id] and mine then list[#list + 1] = r end
+    end
+    table.sort(list, function(a, b) return a.name < b.name end)
+    return list
 end

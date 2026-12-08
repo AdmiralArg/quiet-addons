@@ -161,18 +161,41 @@ function privateTable.GameNames()
     return count
 end
 
--- Nameplates instead of names (QuietNamesDB.plates): enemies get a nameplate whether or not you're fighting them, out
--- to 60 yards, and their bare names, which the game draws only where there's no plate, go. Without it the game shows
--- plates for what you fight and names for the rest, and plates stop at about 40 yards with names beyond.
+-- Nameplates instead of names (QuietNamesDB.plates): everyone near gets a nameplate (enemies whether or not you're
+-- fighting them; friends and friendly NPCs the game's name-only plates), and the bare names, which the game draws
+-- only where there's no plate, go: so nothing far off has a name floating over it. Plates reach as far as the game
+-- lets them (Forever stops them at about 41 yards, whatever is asked). Your own name stays.
 -- Turning it off puts back what you had (QuietNamesDB.platesBefore). While /dark has the names hidden, the changes
 -- go into the settings it keeps, so a fight brings back plates, not names.
 local PLATES = {
     nameplateShowAll = "1",
     nameplateShowEnemies = "1",
-    nameplateMaxDistance = "60", -- (each character has its own: set again at each login)
+    nameplateShowFriendlyPlayers = "1",
+    nameplateShowFriendlyNpcs = "1",
+    nameplateMaxDistance = "60", -- (each character has its own: set again at each login; the game may cap it)
     UnitNameHostleNPC = "0",
     UnitNameEnemyPlayerName = "0",
+    UnitNameEnemyPetName = "0",
+    UnitNameEnemyGuardianName = "0",
+    UnitNameEnemyTotemName = "0",
+    UnitNameFriendlyPlayerName = "0",
+    UnitNameFriendlyPetName = "0",
+    UnitNameFriendlyGuardianName = "0",
+    UnitNameFriendlyTotemName = "0",
+    UnitNameNPC = "0",
+    UnitNameFriendlySpecialNPCName = "0",
+    UnitNameInteractiveNPC = "0",
+    UnitNameNonCombatCreatureName = "0",
 }
+
+-- What you had, for each setting the mode changes (once; a setting added in a later version is taken as it is now)
+local function RememberBefore(db)
+    local before = db.platesBefore or {}
+    for cvar in pairs(PLATES) do
+        if before[cvar] == nil then before[cvar] = (db.saved and db.saved[cvar]) or Get(cvar) end
+    end
+    db.platesBefore = before
+end
 
 -- Into the settings /dark keeps while it has them, or the game's own
 local function Write(cvar, value)
@@ -201,11 +224,8 @@ function privateTable.SetPlates(on)
     if InCombatLockdown() then return false end
     if (on and true or false) == (db.plates and true or false) then return true end
     if on then
-        local before = {}
-        for cvar in pairs(PLATES) do
-            before[cvar] = (db.saved and db.saved[cvar]) or Get(cvar)
-        end
-        db.platesBefore = before
+        db.platesBefore = nil
+        RememberBefore(db)
         db.plates = true
         ApplyPlates(PLATES)
     else
@@ -273,7 +293,10 @@ events:SetScript("OnEvent", function(_, event)
         started = true
         if db.dark and db.saved then Recapture() end
         CheckLeftOff()
-        if db.plates then ApplyPlates(PLATES) end
+        if db.plates then
+            RememberBefore(db)
+            ApplyPlates(PLATES)
+        end
     end
     if db.dark then
         Hide()

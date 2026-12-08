@@ -20,7 +20,7 @@ local TABS = { { key = "route", text = "Route" }, { key = "buy", text = "To buy"
 -- What the sum at the right of each line is, by tab
 local CAPTIONS = {
     route = "to buy and learn for the step",
-    buy = "to pay", gear = "to make it", food = "to make one", smelt = "what it earns",
+    buy = "to pay", gear = "to make it", food = "to make one", smelt = "most for the time first",
     plans = "what it would save",
     sell = "what one making earns",
     mail = "what your other characters' planned steps need, from here or bought here, and for whom",
@@ -75,6 +75,28 @@ end
 
 local function InTen(chance)
     return math.max(1, math.floor(chance * 10 + 0.5))
+end
+
+-- ---------- passed over ----------
+-- What you pressed Skip on, last on the tab it's skipped on, each with its way back: gear on the Gear tab, what's
+-- still to be learned on To buy. Skip and Unskip are a line's left button, always: one column, whatever else the
+-- line has. (Not on the route: a button on a step here and there, and the sums beside them out of line.)
+local SKIP_TIP = "Skip: for what you can't get or don't want (a plan behind a reputation, say). It's left out from "
+    .. "then on, and listed last here with an Unskip."
+
+local function SkippedRows(plan, gear)
+    local rows = {}
+    for _, r in ipairs(ns.SkippedOf(plan.prof, gear)) do
+        rows[#rows + 1] = {
+            item = r.item ~= 0 and r.item or nil,
+            title = "|cff999999Skipped|r  " .. Made(r),
+            sub = "left out until you press Unskip",
+            tip = { "You pressed Skip on it: it isn't gear to make, and while you haven't learned it the route "
+                .. "doesn't count on learning it.", "Unskip puts it back in the running." },
+            button2 = { text = "Unskip", fn = function() ns.SetSkipped(r, false) end },
+        }
+    end
+    return rows
 end
 
 -- ---------- the route ----------
@@ -166,17 +188,127 @@ local function StepTip(step, entry)
     return tip
 end
 
+-- What a step needs done first, on lines of their own above it, in the order to do them: the recipe learned,
+-- then what's made for it (a miner's bars, the grinding stones), three makings to a line so that none is cut off.
+-- (They were the tail of the step's small line, "...; make first: 4 x Heavy..." and cut off there: impossible to
+-- read.) Each making line says what its makings take that isn't made on the same line.
+local FIRST_ON_A_LINE = 3
+
+local function FirstRows(step, entry, rows)
+    local r = step.r
+    local said = false
+    local function Label()
+        local label = said and "|cff999999then|r " or "|cff999999First|r "
+        said = true
+        return label
+    end
+    if step.fee then
+        rows[#rows + 1] = { wide = true, item = r.plan ~= 0 and r.plan or nil,
+            title = Label() .. "learn " .. Made(r),
+            sub = "from " .. (r.learnHow or "the trainer") .. (step.fee > 0 and (" (" .. ns.Money(step.fee) .. ")") or ""),
+            tip = { "Learned once: the steps after this one have it." } }
+    end
+    for from = 1, #entry.makes, FIRST_ON_A_LINE do
+        local parts, takes, made = {}, {}, {}
+        for i = from, math.min(#entry.makes, from + FIRST_ON_A_LINE - 1) do
+            local m = entry.makes[i]
+            parts[#parts + 1] = m.crafts .. " x " .. m.r.name
+            for k = 1, #m.r.reagents, 2 do
+                local id = m.r.reagents[k]
+                takes[id] = (takes[id] or 0) + m.r.reagents[k + 1] * m.crafts
+            end
+            if m.r.item ~= 0 then made[m.r.item] = (made[m.r.item] or 0) + m.crafts * m.r.n end
+        end
+        -- (not what the line itself makes: the iron bars the steel is smelted of)
+        for id, n in pairs(made) do
+            if takes[id] then takes[id] = takes[id] > n and takes[id] - n or nil end
+        end
+        rows[#rows + 1] = { wide = true, title = Label() .. "make " .. table.concat(parts, ", "),
+            sub = "of " .. MatsText(takes),
+            tip = { "Made first for " .. Made(r) .. ", in this order: what it takes that you don't have yet." } }
+    end
+end
+
+-- What's planned, in all, at the top of the route: the gold it takes, then how much of each thing ("a little
+-- indicator of what the total amounts of things would be, and the total amount of Gold I'd have to use"). By the
+-- same count as the To buy tab (ns.Needs): every material the planned steps take, yours and bought alike, the most
+-- first, as many to a line as fit; under each line, what of it is still to buy. The gold is what's to buy and learn.
+local SUM_LINE = 70 -- (letters of materials on a line: more would be cut off)
+
+-- What the planned steps cost in all: to buy, to learn (ns.Needs's lists, as the To buy tab shows them)
+local function PlannedCost(needs)
+    local buy, learn = 0, 0
+    for _, e in ipairs(needs.items) do buy = buy + e.cost end
+    for _, fee in ipairs(needs.fees) do learn = learn + fee.fee end
+    return buy, learn
+end
+
+local function PlannedRows(plan, rows)
+    local needs = ns.Needs(plan)
+    if needs.planned == 0 or not needs.last then return end
+    local buy, learn = PlannedCost(needs)
+    local list = {}
+    for _, e in ipairs(needs.items) do
+        list[#list + 1] = { id = e.id, need = e.need, buy = e.auction + e.vendor + e.beyond + e.guess, cost = e.cost }
+    end
+    table.sort(list, function(a, b)
+        if a.need ~= b.need then return a.need > b.need end
+        return a.id < b.id
+    end)
+    -- (the tooltip: a line a thing, with what of it is yours)
+    local tip = { "What the planned steps take in all, whether you have it or buy it. The gold is for what's to buy "
+        .. "and learn: the To buy tab has that list." }
+    for i = 1, math.min(14, #list) do
+        local e = list[i]
+        tip[#tip + 1] = "  " .. e.need .. " " .. ns.PlainName(e.id) .. ": " .. (e.buy == 0 and "yours"
+            or (e.buy < e.need and ((e.need - e.buy) .. " yours, ") or "") .. "buy " .. e.buy .. " (" .. ns.Money(e.cost) .. ")")
+    end
+    if #list > 14 then tip[#tip + 1] = "  and " .. (#list - 14) .. " more" end
+
+    local last = needs.last
+    local to = last.kind == "gear" and last.at or last.to
+    local pay = buy + learn
+    local parts = {}
+    if buy >= 1 then parts[#parts + 1] = ns.Money(buy) .. " to buy" end
+    if learn >= 1 then parts[#parts + 1] = ns.Money(learn) .. " to learn" end
+    rows[#rows + 1] = {
+        title = "|cff80ff80Planned in all|r   skill " .. plan.input.skill .. " to " .. to .. ", " .. needs.planned
+            .. (needs.planned == 1 and " step" or " steps"),
+        sub = #parts > 0 and table.concat(parts, ", ") or "nothing to buy or learn: it's all yours",
+        right = pay >= 1 and ns.Money(pay) or "|cff80ff80you have it|r",
+        tip = tip,
+    }
+    local line, some, length, said = {}, {}, 0, false
+    local function Flush()
+        if #line == 0 then return end
+        rows[#rows + 1] = { wide = true,
+            title = (said and "|cff999999and|r   " or "|cff999999Takes|r   ") .. table.concat(line, ", "),
+            sub = #some > 0 and ("buy " .. table.concat(some, ", ")) or "yours already",
+            tip = tip }
+        line, some, length, said = {}, {}, 0, true
+    end
+    for _, e in ipairs(list) do
+        local text = e.need .. " " .. ns.PlainName(e.id)
+        if #line > 0 and length + #text + 2 > SUM_LINE then Flush() end
+        line[#line + 1] = text
+        length = length + #text + 2
+        if e.buy > 0 then some[#some + 1] = e.buy .. " " .. ns.PlainName(e.id) end
+    end
+    Flush()
+end
+
 local function RouteRows(plan)
     local out, rows = plan.out, {}
     local me = ns.Me()
     local resolved = ns.Resolve(plan)
+    PlannedRows(plan, rows)
     for i, step in ipairs(out.steps) do
         local r = step.r
         local entry = resolved[step]
-        local sub = MatsText(entry.mats)
-        if #entry.makes > 0 then sub = sub .. "; make first: " .. MakesText(entry.makes) end
-        if step.fee then sub = LearnText(r, step.fee) .. "; " .. sub end
-        local row = { item = r.item ~= 0 and r.item or nil, sub = sub, tip = StepTip(step, entry) }
+        -- (what's learned and made first: its own lines, above. Only for a step you planned: "I dont need ALL
+        -- the "Do first" if the thing isnt planned")
+        if ns.IsPlanned(step) then FirstRows(step, entry, rows) end
+        local row = { item = r.item ~= 0 and r.item or nil, sub = MatsText(entry.mats), tip = StepTip(step, entry) }
         if step.kind == "level" then
             row.title = "|cffffd100" .. step.from .. " - " .. step.to .. "|r   " .. ns.Makings(step) .. " x " .. Made(r)
             -- (a food: what it gives, bright if your class eats for that)
@@ -186,9 +318,9 @@ local function RouteRows(plan)
                     .. food.text .. "|r"
             end
             -- (green: a point less than every other making. Said on the line, not only in its tooltip)
-            if step.chance <= 0.5 then
+            if ns.Solver.Green(r, step.from) then
                 row.title = row.title .. "  |cff40bf40green: a point in " .. InTen(step.chanceEnd) .. " of 10|r"
-            elseif step.chanceEnd <= 0.5 then
+            elseif ns.Solver.Green(r, step.to - 1) then
                 row.title = row.title .. "  |cff40bf40turns green on the way|r"
             end
         elseif step.tool then
@@ -236,6 +368,12 @@ local function RouteRows(plan)
         if planned then row.title = "|cff80ff80Planned|r  " .. row.title end
         row.button = { text = last and "Unplan" or "Plan", primary = not planned,
             fn = function() ns.SetPlanTo(not last and pos or nil) end }
+        -- (where to skip it: a piece of gear on the Gear tab, a recipe to learn on To buy)
+        if step.kind == "gear" and not step.tool and not step.food then
+            row.tip[#row.tip + 1] = "Can't get it, or don't want it? Skip is on the Gear tab."
+        elseif step.fee then
+            row.tip[#row.tip + 1] = "Can't learn it? Skip is on the To buy tab, where it's listed to learn."
+        end
         row.tip[#row.tip + 1] = " "
         row.tip[#row.tip + 1] = last and "Planned up to here, and kept: these steps stay as they are whatever "
             .. "prices do. Unplan: nothing is planned, and the whole route follows the prices again."
@@ -287,13 +425,23 @@ local function UseText(use)
             or step.food and ((step.crafts or 1) .. " x ") or "") .. Made(step.r)
 end
 
--- What the planned steps need (the whole route's, if none is planned), in the order to go about it: how far it
+-- What the planned steps need (nothing, if none is planned), in the order to go about it: how far it
 -- reaches (Less and More move that), what your other characters mail, what's in your bank and mailbox, what to
 -- learn, then what to buy, the dearest first. A line to buy says how many to BUY, not how many are needed.
 local function BuyRows(plan)
     local needs = ns.Needs(plan)
     local rows = {}
     local atAuction = ns.AtAuction()
+    -- (nothing planned: nothing listed. It was the whole route's list then, four pages of it: "WHY did you add
+    -- everything to the To Buy. I didnt ask for that")
+    if needs.planned == 0 then
+        if #plan.out.steps > 0 then
+            rows[1] = { title = "Nothing is planned",
+                sub = "Press Plan on a step of the Route tab: what to buy that far is listed here." }
+        end
+        for _, row in ipairs(SkippedRows(plan)) do rows[#rows + 1] = row end
+        return rows
+    end
 
     -- How far the list reaches
     local steps, k = plan.out.steps, needs.planned
@@ -357,6 +505,14 @@ local function BuyRows(plan)
     for _, fee in ipairs(needs.fees) do
         local r = fee.r
         local plans = r.plan ~= 0 and (r.learnHow or ""):find("auction") and r.plan or nil
+        -- (can't be had after all: Skip, and the route goes on without it)
+        local skip = { text = "Skip", fn = function() ns.SetSkipped(r, true) end }
+        -- (a weapon or armour passed over is listed on the Gear tab, with the pieces skipped there)
+        local it = r.item ~= 0 and ns.items[r.item]
+        local skipTip = it and (it.kind == 2 or it.kind == 4)
+            and "Skip: for what you can't get or don't want (a plan behind a reputation, say). It's left out from "
+                .. "then on, and listed last on the Gear tab with an Unskip."
+            or SKIP_TIP
         if plans then
             -- (a plan at auction: something to buy, said so)
             rows[#rows + 1] = {
@@ -366,9 +522,11 @@ local function BuyRows(plan)
                 right = ns.Money(fee.fee),
                 tip = { "A " .. ns.Paper(plan.prof)
                     .. " isn't bought by a press here: Find opens its listings on the game's own auction page.",
+                    skipTip,
                     needs.planned > 0 and "Any other character of yours can buy it instead and mail it: it's on its "
                         .. "Mail tab." or nil },
                 button = atAuction and { text = "Find", fn = function() ns.ShowAtAuction(plans, 1) end } or nil,
+                button2 = skip,
             }
         else
             rows[#rows + 1] = {
@@ -376,6 +534,8 @@ local function BuyRows(plan)
                 title = "Learn " .. Made(r) .. (r.plan ~= 0 and ("  (" .. ns.PlainName(r.plan) .. ")") or ""),
                 sub = "from " .. (r.learnHow or "the trainer") .. ", at skill " .. r.learn,
                 right = fee.fee >= 1 and ns.Money(fee.fee) or "|cff999999yours|r",
+                tip = { skipTip },
+                button2 = skip,
             }
         end
     end
@@ -449,6 +609,7 @@ local function BuyRows(plan)
         rows[#rows + 1] = { title = "Nothing to fetch or buy for " .. (k > 0 and "these steps" or "it"),
             sub = "It's in your bags, or on its way by mail." }
     end
+    for _, row in ipairs(SkippedRows(plan)) do rows[#rows + 1] = row end
     return rows
 end
 
@@ -471,23 +632,31 @@ local function GearRows(plan)
         if not copy.known then parts[#parts + 1] = "learn it from " .. (copy.learnHow or "?") end
         if entry.bound then parts[#parts + 1] = "binds when made" end
         local cost, fee = ns.Solver.CraftCost(plan.input, copy)
+        -- (line by line: a nil in the middle of the list would end the tooltip there)
+        local tip = { "About " .. ns.Money(cost) .. " in materials at today's prices"
+            .. (fee > 0 and (", and " .. ns.Money(fee) .. " to learn it") or "") .. ".",
+            wanted and "It's on the route: made once, as soon as the skill is there. Not now takes it off."
+                or "Make puts it on the route: made once, as soon as the skill is there." }
+        if entry.needLevel then
+            tip[#tip + 1] = "It can't be worn before level " .. entry.needLevel
+                .. ": Not now leaves the gold for later."
+        end
+        tip[#tip + 1] = "Weighed by its stats for the class: a rule of thumb, so look before you make it."
+        tip[#tip + 1] = SKIP_TIP .. " The next best piece for the slot takes its place."
         rows[#rows + 1] = {
             item = entry.item,
-            title = (wanted and "|cff80ff80Make|r  " or "") .. ns.ItemName(entry.item) .. "  for " .. entry.who .. " ("
-                .. entry.slot .. ")",
+            -- (only the character you're on is listed: no name)
+            title = (wanted and "|cff80ff80Make|r  " or "") .. ns.ItemName(entry.item) .. "  (" .. entry.slot .. ")",
             sub = table.concat(parts, ", "),
             right = ns.Money(cost + fee),
-            tip = { "About " .. ns.Money(cost) .. " in materials at today's prices"
-                .. (fee > 0 and (", and " .. ns.Money(fee) .. " to learn it") or "") .. ".",
-                wanted and "It's on the route: made once, as soon as the skill is there."
-                    or "Make puts it on the route: made once, as soon as the skill is there.",
-                entry.needLevel and ("It can't be worn before level " .. entry.needLevel
-                    .. ": Skip leaves the gold for later.") or nil,
-                "Weighed by its stats for the class: a rule of thumb, so look before you make it." },
-            button = { text = wanted and "Skip" or "Make", primary = not wanted,
-                fn = function() ns.SetWanted(entry, not wanted) end },
+            tip = tip,
+            -- (right: on the route or not, and it stays listed. Left: Skip passes it over for good)
+            button = wanted and { text = "Not now", fn = function() ns.SetWanted(entry, false) end }
+                or { text = "Make", primary = true, fn = function() ns.SetWanted(entry, true) end },
+            button2 = { text = "Skip", fn = function() ns.SetSkipped(r, true) end },
         }
     end
+    for _, row in ipairs(SkippedRows(plan, true)) do rows[#rows + 1] = row end
     return rows
 end
 
@@ -563,9 +732,108 @@ local function Plus(parts)
     return table.concat(parts, " + ")
 end
 
+-- Ore worth buying to smelt, as much as your gold buys (Smelt.lua keeps back the deposit and the trainer's price)
+local function BuyRow(e, atAuction)
+    local r = e.r
+    local made = ns.PlainName(r.item)
+    local mats, most, first = {}, {}, nil
+    for _, m in ipairs(e.mats) do
+        mats[#mats + 1] = m.n .. " " .. ns.PlainName(m.id)
+        if m.vendor then
+            most[#most + 1] = ns.PlainName(m.id) .. " from a vendor"
+        else
+            most[#most + 1] = "pay up to " .. ns.Money(m.most) .. " a " .. ns.PlainName(m.id)
+            first = first or m
+        end
+    end
+    local parts = { table.concat(most, ", ") .. " (" .. ns.Money(e.cost) .. " in all)",
+        made .. " brings " .. ns.Money(e.each) .. " each, " .. (e.listed or 0) .. " listed" }
+    if e.fee then table.insert(parts, 1, "learn it from the trainer first (" .. ns.Money(e.fee) .. ")") end
+    -- (the gold stopped it short: said first, with what more would buy)
+    if e.all then
+        table.insert(parts, 1, "as much as " .. ns.Money(e.purse) .. " buys (" .. e.all.makes .. " with more gold)")
+    end
+    if e.scan then parts[#parts + 1] = "|cffff9040only the cheapest price is known: Check prices|r" end
+    table.insert(parts, 1, ns.SmeltTime(e))
+    local tip = { table.concat(parts, "; ") .. ".",
+        "The listings from the cheapest up, making by making: it stops where the next making's materials cost more "
+            .. "than what it makes brings, or where your gold runs out.",
+        "Sells for about " .. ns.Money(e.sells) .. " after the house's cut, just under the cheapest listed.",
+        "Kept back of your gold: " .. ns.Money(e.deposit or 0) .. " for the house's deposit on listing them (what a "
+            .. "vendor pays for them; the deposit is a share of that, and comes back when they sell)"
+            .. (e.fee and (", and " .. ns.Money(e.fee) .. " for the trainer") or "") .. ".",
+        "A price asked isn't a sale: " .. e.makes .. " more on top of the " .. (e.listed or 0) .. " listed may sit, "
+            .. "or push the price down. Start with a part of it." }
+    if e.all then
+        tip[#tip + 1] = "With gold enough: " .. e.all.makes .. " " .. made .. ", earning about "
+            .. ns.Money(e.all.profit - (e.fee or 0)) .. "."
+    end
+    if e.purse then
+        tip[#tip + 1] = "Each line here is reckoned on all of your gold: buy for one, and the others shrink."
+    end
+    return {
+        item = r.item,
+        title = "|cffffd100Buy|r " .. Plus(mats) .. ", smelt, sell " .. e.makes .. " " .. made,
+        right = "|cff80ff80earns " .. ns.Money(e.profit - (e.fee or 0)) .. "|r",
+        sub = table.concat(parts, "; "),
+        tip = tip,
+        button = atAuction and first and { text = "Find", fn = function() ns.ShowAtAuction(first.id, first.n) end }
+            or nil,
+    }
+end
+
+-- Worth buying, but your gold doesn't reach one making: greyed, with what one making takes
+local function ShortRow(e)
+    local r = e.r
+    local one = {}
+    for _, m in ipairs(e.mats) do one[#one + 1] = m.n .. " " .. ns.PlainName(m.id) end
+    return {
+        item = r.item,
+        title = "|cff999999Buy " .. Plus(one) .. ", smelt, sell " .. r.n .. " " .. ns.PlainName(r.item) .. "|r",
+        right = "|cffff9040needs " .. ns.Money(e.needs) .. "|r",
+        sub = "you have " .. ns.Money(e.purse or 0) .. " to spend: not enough for one making"
+            .. (e.fee and (" and the trainer (" .. ns.Money(e.fee) .. ")") or "")
+            .. "; with gold enough it earns up to " .. ns.Money(e.all.profit - (e.fee or 0)),
+        tip = { "One making's materials at the cheapest listed, the house's deposit on what it makes"
+                .. (e.fee and ", and the trainer's price" or "") .. ": " .. ns.Money(e.needs) .. ".",
+            "With gold enough, the listings would give " .. e.all.makes .. " " .. ns.PlainName(r.item)
+                .. " at a gain." },
+    }
+end
+
+-- Not worth buying to smelt today: greyed, with the two prices it stands on (or the one that isn't known)
+local function NoRow(e)
+    local r = e.r
+    local made = ns.PlainName(r.item)
+    local names = {}
+    for i = 1, #r.reagents, 2 do names[#names + 1] = ns.PlainName(r.reagents[i]) end
+    if e.unknown then
+        return {
+            item = r.item,
+            title = "|cff999999" .. Plus(names) .. " to smelt: no price for " .. ns.PlainName(e.unknown) .. "|r",
+            sub = "Check prices at the auction house: then this says whether buying it to smelt earns.",
+        }
+    end
+    local costs = {}
+    for _, m in ipairs(e.mats) do
+        costs[#costs + 1] = (m.qty > 1 and (m.qty .. " ") or "") .. ns.PlainName(m.id) .. " " .. ns.Money(m.cost)
+    end
+    return {
+        item = r.item,
+        title = "|cff999999Don't buy " .. Plus(names) .. " to smelt|r",
+        right = "|cffff9040loses " .. ns.Money(e.loses) .. " a smelt|r",
+        sub = table.concat(costs, ", ") .. "; " .. (r.n == 1 and ("a " .. made .. " brings ")
+            or (r.n .. " " .. made .. " bring ")) .. ns.Money(e.brings),
+        tip = { "One smelt's materials at the cheapest listed now, against what it makes sells for: just under the "
+            .. "cheapest listed, never over what it's usually listed for, less the house's cut.",
+            "These prices move by the hour: Check prices at the auction house looks them up again." },
+    }
+end
+
+-- The rows, and how many of them are something to do (the rest say what isn't worth buying)
 local function SmeltRows(plan)
     local rows = {}
-    local own, buy = ns.Smelting(plan)
+    local own, buy, no = ns.Smelting(plan)
     local atAuction = ns.AtAuction()
     for _, e in ipairs(own) do
         local r = e.r
@@ -598,7 +866,7 @@ local function SmeltRows(plan)
         elseif e.gain >= SELL_LEAST then
             row.title = "|cff80ff80Smelt|r " .. Plus(mats) .. ", sell " .. made
             row.right = "|cff80ff80+" .. ns.Money(e.gain) .. "|r"
-            row.sub = table.concat(parts, "; ")
+            row.sub = ns.SmeltTime(e) .. "; " .. table.concat(parts, "; ")
             row.tip[#row.tip + 1] = "+" .. ns.Money(e.gain) .. ": what the " .. made .. " bring over selling the "
                 .. Plus(mats) .. " as they are."
         elseif e.gain <= -SELL_LEAST then
@@ -613,38 +881,11 @@ local function SmeltRows(plan)
         rows[#rows + 1] = row
     end
     for _, e in ipairs(buy) do
-        local r = e.r
-        local mats, most, first = {}, {}, nil
-        for _, m in ipairs(e.mats) do
-            mats[#mats + 1] = m.n .. " " .. ns.PlainName(m.id)
-            if m.vendor then
-                most[#most + 1] = ns.PlainName(m.id) .. " from a vendor"
-            else
-                most[#most + 1] = "pay up to " .. ns.Money(m.most) .. " a " .. ns.PlainName(m.id)
-                first = first or m
-            end
-        end
-        local parts = { table.concat(most, ", ") .. " (" .. ns.Money(e.cost) .. " in all)",
-            ns.PlainName(r.item) .. " brings " .. ns.Money(e.each) .. " each, " .. (e.listed or 0) .. " listed" }
-        if e.fee then table.insert(parts, 1, "learn it from the trainer first (" .. ns.Money(e.fee) .. ")") end
-        if e.scan then parts[#parts + 1] = "|cffff9040only the cheapest price is known: Check prices|r" end
-        rows[#rows + 1] = {
-            item = r.item,
-            title = "|cffffd100Buy|r " .. Plus(mats) .. ", smelt, sell " .. e.makes .. " " .. ns.PlainName(r.item),
-            right = "|cff80ff80earns " .. ns.Money(e.profit - (e.fee or 0)) .. "|r",
-            sub = table.concat(parts, "; "),
-            tip = { table.concat(parts, "; ") .. ".",
-                "The listings from the cheapest up, making by making: it stops where the next making's materials "
-                .. "cost more than what it makes brings.",
-                "Sells for about " .. ns.Money(e.sells) .. " after the house's cut, just under the cheapest listed. "
-                .. "A deposit for listing, if the house takes one, isn't counted.",
-                "A price asked isn't a sale: " .. e.makes .. " more on top of the " .. (e.listed or 0) .. " listed may "
-                .. "sit, or push the price down. Start with a part of it." },
-            button = atAuction and first and { text = "Find", fn = function() ns.ShowAtAuction(first.id, first.n) end }
-                or nil,
-        }
+        rows[#rows + 1] = e.needs and ShortRow(e) or BuyRow(e, atAuction)
     end
-    return rows
+    local todo = #rows
+    for _, e in ipairs(no) do rows[#rows + 1] = NoRow(e) end
+    return rows, todo
 end
 
 -- ---------- plans worth getting ----------
@@ -727,13 +968,32 @@ end
 -- What another of your characters planned and needs from this one: a line a thing, with where it is now. What that
 -- character would have to buy is here too, to buy for it: Buy at the auction house, as on the To buy tab. Mailed
 -- to that character a thing comes off by itself; Sent takes it off by hand.
+-- -> the rows, and how many things there are (a character's heading isn't one)
 local function MailRows()
-    local rows = {}
+    local rows, things = {}, 0
     local atAuction = ns.AtAuction()
     for _, send in ipairs(ns.SendsFromMe()) do
+        -- What it's for, first: what that character planned to make
+        if send.steps and #send.steps > 0 then
+            local prof = ns.professions[send.prof]
+            local parts = {}
+            for i = 1, math.min(4, #send.steps) do parts[i] = send.steps[i].n .. " x " .. send.steps[i].name end
+            if #send.steps > 4 then parts[#parts + 1] = "and " .. (#send.steps - 4) .. " more" end
+            rows[#rows + 1] = {
+                title = "|cff80c0ff" .. send.to .. " planned|r   " .. (prof and (prof.name .. " ") or "")
+                    .. (send.skill and send.upTo and (send.skill .. " to " .. send.upTo) or ""),
+                sub = table.concat(parts, ", "),
+                tip = { "What " .. send.to .. " means to make next. The lines under this one are what that takes and "
+                    .. send.to .. " doesn't have: to mail from here, or to buy." },
+            }
+        end
         for _, each in ipairs(send.items) do
             local id = each.id
+            things = things + 1
             local where = {}
+            if each.what and #each.what > 0 then
+                where[1] = "for " .. each.what[1] .. (#each.what > 1 and (" and " .. (#each.what - 1) .. " more") or "")
+            end
             if each.bags > 0 then where[#where + 1] = each.bags .. " in your bags" end
             if each.mail > 0 then where[#where + 1] = each.mail .. " in your mailbox" end
             if each.pending > 0 then where[#where + 1] = each.pending .. " bought, coming to your mailbox" end
@@ -771,7 +1031,7 @@ local function MailRows()
             rows[#rows + 1] = row
         end
     end
-    return rows
+    return rows, things
 end
 
 -- ---------- what it shows ----------
@@ -929,9 +1189,10 @@ local function Refresh()
     -- (a cook's third tab is the food that suits your class, a miner's what smelting earns; the others' is gear)
     local cook = ns.professions[plan.prof].food and true or false
     local smelt = ns.Smelts(plan.prof)
-    local smeltRows = smelt and plan.out and SmeltRows(plan) or {}
+    local smeltRows, smeltTodo = {}, 0
+    if smelt and plan.out then smeltRows, smeltTodo = SmeltRows(plan) end
     -- (what this character is to mail: its tab is there only while there's something)
-    local mail = MailRows()
+    local mail, mailThings = MailRows()
     if tab == "mail" and #mail == 0 then tab, page = "route", 1 end
     -- (the plans worth getting and what sells are counted on their tabs, so those two lists are always made)
     local worthRows = plan.out and WorthRows(plan) or {}
@@ -966,9 +1227,9 @@ local function Refresh()
         Chosen(b, b.key == tab)
         if b.key == "mail" then
             b:SetShown(#mail > 0)
-            b:SetText("Mail (" .. #mail .. ")")
+            b:SetText("Mail (" .. mailThings .. ")")
         elseif b.key == "gear" and smelt then
-            b:SetText(#smeltRows > 0 and ("Smelt (" .. #smeltRows .. ")") or "Smelt")
+            b:SetText(smeltTodo > 0 and ("Smelt (" .. smeltTodo .. ")") or "Smelt")
         elseif b.key == "gear" and cook then
             local n = #(plan.meta.food or {})
             b:SetText(n > 0 and ("Food (" .. eaten .. "/" .. n .. ")") or "Food")
@@ -989,6 +1250,13 @@ local function Refresh()
     window.prev:SetEnabled(page > 1)
     window.next:SetEnabled(page < pages)
     for _, part in ipairs({ window.prev, window.next, window.pageText }) do part:SetShown(pages > 1) end
+    -- (the sums and the small lines end left of the buttons: of two, if any line on the page has two, so that
+    -- they stand in one column)
+    local inset = -78
+    for i = 1, ROWS do
+        local data = rows[(page - 1) * ROWS + i]
+        if data and data.button2 then inset = -148 end
+    end
     for i, row in ipairs(window.rows) do
         local data = rows[(page - 1) * ROWS + i]
         row.data = data
@@ -1003,10 +1271,14 @@ local function Refresh()
                 Chosen(row.button, data.button.primary)
             end
             row.button2:SetShown(data.button2 ~= nil)
-            -- (the sum and the small line end left of the buttons: further left when there are two)
-            local inset = data.button2 and -148 or -78
             row.right:SetPoint("TOPRIGHT", inset, -7)
-            row.sub:SetPoint("RIGHT", row, "RIGHT", inset, 0)
+            -- (a line with no sum and no button, data.wide: its words run to the row's end)
+            if data.wide then
+                row.title:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+            else
+                row.title:SetPoint("RIGHT", row.right, "LEFT", -8, 0)
+            end
+            row.sub:SetPoint("RIGHT", row, "RIGHT", data.wide and -10 or inset, 0)
             if data.button2 then
                 row.button2:SetText(data.button2.text)
                 Chosen(row.button2, data.button2.primary)
@@ -1027,8 +1299,8 @@ local function Refresh()
             .. "not spirit.)")
     elseif tab == "gear" then
         window.empty:SetText("Nothing " .. ns.professions[plan.prof].name .. " makes up to skill " .. plan.goal
-            .. " beats what your characters wear. (Each character is known once it has logged in with this on"
-            .. (me and (", as " .. me.name .. " now") or "") .. ".)")
+            .. " beats what " .. (me and me.name or "your character") .. " wears. (Only the character you're on "
+            .. "is looked at.)")
     elseif tab == "sell" then
         window.empty:SetText("Nothing you can make now sells at auction for more than its materials cost, by the "
             .. "prices known. (What's made is priced by Quiet Auctions' scans, or by Check prices at the auction "

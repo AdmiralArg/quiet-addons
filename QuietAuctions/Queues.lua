@@ -2,8 +2,9 @@
 -- one thing, the first in its queue:
 --   Buy:  what's listed under vendor price (Buy.lua), then, only with resale on, gear under its usual auction price
 --         to resell (Resale.lua, risky). With nothing under vendor price, a press scans, as it always did.
---   Post: your unbound BoEs and the bought things that pay more at auction (BoE.lua), then, only with posting
---         stacks on, the stacks in your bags that sell well (Post.lua).
+--   Post: your unbound BoEs and the bought things that pay more at auction (BoE.lua), then all of each item you
+--         marked to post all of (Post.lua, whatever the posting setting), then, only with posting stacks on, the
+--         stacks in your bags that sell well (Post.lua).
 -- Each also says what a press does now, as a sentence for the button.
 local _, ns = ...
 
@@ -29,17 +30,18 @@ function ns.PostQueueLabel()
     label, on = ns.PostLabel()
     if label then return label, on end
     if ns.Setting("posting") then return "Nothing in your bags is worth posting", false end
-    return "No BoEs to post (posting stacks is off: the Settings tab)", false
+    return "No BoEs to post (posting stacks is off: the Settings tab; All on a row posts all of one)", false
 end
 
 function ns.PostPress()
     if ns.BoEBusy() or ns.BoETop() then
         ns.PostBoE()
-    elseif ns.Setting("posting") then
+    elseif ns.Setting("posting") or ns.PostBusy() or ns.PostAllTop() then
         ns.Post()
     else
         if not ns.Press("post") then return end
-        ns.Say("Nothing to post: no unbound BoEs in your bags, and posting stacks is off (the Settings tab).")
+        ns.Say("Nothing to post: no unbound BoEs in your bags, nothing marked to post all of (All on a stack's row, "
+            .. "or /qah postall <item link>), and posting stacks is off (the Settings tab).")
     end
 end
 
@@ -53,7 +55,7 @@ function ns.WhereNext()
     if away > 0 then
         parts[#parts + 1] = away .. " bought item" .. (away > 1 and "s" or "") .. " in the mail: visit a mailbox"
     end
-    local boes = ns.BoECount()
+    local boes = ns.BoECount() + ns.PostAllCount()
     if boes > 0 then
         parts[#parts + 1] = boes .. " thing" .. (boes > 1 and "s" or "") .. " to post: visit the auction house"
     end

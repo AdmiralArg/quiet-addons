@@ -31,7 +31,10 @@
 --    tools (BASIC_TOOLS, below: a few copper at any trade vendor) count as yours always: never a step.
 -- Point by point the cheapest recipe is taken ("greedy"), then the whole is run again a few times to settle what a
 -- learned recipe really saved and which made things are used later. Not proven the very cheapest, but close, and
--- from today's prices rather than a guide's.
+-- from today's prices rather than a guide's. Last, the route is put in order (Reorder): a recipe that's fading is
+-- made before one that gives a point for sure a while yet, never after it, whatever either sells for.
+--  * green is what the game's own list shows green (Green, below), and with input.noGreens such a recipe is
+--    passed over while another gives points, a planned point's too.
 --
 -- input = {
 --   skill, target,
@@ -49,6 +52,7 @@
 --   prefer = { [recipe] = number },  recipes made before any cheaper one while they give points (the lowest
 --                                    number first; the cheapest of those with the same), or nil
 --   minChance,                       a recipe less likely than this to give a point is passed over while another will
+--   noGreens,                        true: so is one the game shows green (Green), and a planned point lets go of it
 --   tick = function() end,           called at every point (the game's side rests there when a frame runs long)
 -- }
 -- Solve(input) -> {
@@ -90,6 +94,14 @@ local function Chance(r, skill)
     return (r.grey - skill) / span
 end
 Solver.Chance = Chance
+
+-- Green in the game's own list: from halfway between yellow and grey, and the game rounds that half down. A recipe
+-- yellow at 160 and grey at 185 is green from 172, where the straight line above still says a point 52 times in 100:
+-- going by the chance alone, the route made a green recipe and called it yellow.
+local function Green(r, skill)
+    return skill < r.grey and skill >= math.floor((r.yellow + r.grey) / 2)
+end
+Solver.Green = Green
 
 -- ---------- what can be undone ----------
 -- Every change to the state goes through Set, which notes the old value: a recipe is tried (what would it cost
@@ -440,7 +452,8 @@ local function NewState(input, banned, future)
     return st
 end
 
-local function Run(input, banned, future)
+-- order: every point's recipe laid down beforehand ({ [skill] = { r, fixed } }, Reorder's), or nil
+local function Run(input, banned, future, order)
     local st = NewState(input, banned, future)
     local candidates = {}
     for _, r in ipairs(input.recipes) do
@@ -569,9 +582,11 @@ local function Run(input, banned, future)
         local function Weigh(full, floor)
             best, bestEff, second, bestTier = nil, nil, nil, NO_TIER
             local ranked = full and {} or nil
+            -- (a green one is passed over with the unlikely ones: floor is above MIN_CHANCE only on those tries)
+            local noGreens = input.noGreens and floor > MIN_CHANCE
             for _, r in ipairs(full and candidates or short) do
                 local chance = Chance(r, skill)
-                if chance >= floor then
+                if chance >= floor and not (noGreens and Green(r, skill)) then
                     local per = 1 / chance
                     local mark = #st.journal
                     -- (the tools it needs and you lack: got in this try, as its materials are)
@@ -614,8 +629,17 @@ local function Run(input, banned, future)
             end
         end
         -- A point you planned keeps its recipe, whatever prices do now (input.fixed), while it can still be made
-        local kept = input.fixed and input.fixed[skill]
+        -- (a route being put in order has every point's recipe laid down the same way: order)
+        local laid = order and order[skill]
+        local kept = laid and laid.r or (input.fixed and input.fixed[skill])
+        local planned = not laid or laid.fixed
         local keptCost, keptCredit
+        -- (not one that has gone green by now, where greens are passed over: that point is weighed anew. Planned
+        -- at 172 as the second of two makings, missed, and there it stood: "stuck here with chancing it")
+        -- It's a planned point all the same (released): it changes places with the other planned ones, and what
+        -- it's given now is what's kept for it from here on.
+        local released = false
+        if kept and input.noGreens and Green(kept, skill) then kept, released = nil, planned end
         if kept and (kept.known or kept.learnCost) and Chance(kept, skill) >= LAST_CHANCE then
             local mark = #st.journal
             -- (and while its tools can be had)
@@ -682,7 +706,7 @@ local function Run(input, banned, future)
             local step = steps[#steps]
             -- (a kept stretch ends where it was planned to: what follows it is a step of its own, even of the same
             -- recipe)
-            local fixed = kept and true or false
+            local fixed = (kept ~= nil or released) and planned and true or false
             if not (step and step.kind == "level" and step.r == best and step.to == skill and step.fixed == fixed) then
                 step = { kind = "level", r = best, from = skill, to = skill, crafts = 0, cost = 0, back = 0, mats = {},
                     subs = {}, chance = bestChance, fixed = fixed }
@@ -766,6 +790,63 @@ local function WorstBuy(out, keep)
     return worst
 end
 
+-- ---------- the order ----------
+-- Point by point the cheapest recipe comes first, and a thing that sells well is the cheapest: so a recipe that
+-- gives a point for sure for a long while yet can come before one that's fading, which then takes more makings for
+-- the same points, or has turned green by the time it's reached. That's put right afterwards: the fading recipe
+-- changes places with the sure one made just before it, wherever it can be made that early and the sure one is
+-- still as sure a point later. The same recipes give the same points, with fewer makings and less left to luck.
+-- Whatever a making brings: where it brings more than it costs (your own iron, a thing a vendor pays well for)
+-- more makings looked like more money, and the order was left alone for it. It isn't any more: five orange
+-- recipes were made before a yellow one, which was green when its turn came. And of two that are both sure at
+-- both points, the one that turns yellow first goes first: it has the least room, and a missed point or a point
+-- from gear made on the way mustn't push it into yellow. A planned point changes places only with a planned one,
+-- and nothing goes before the recipe that makes what it's made of.
+-- -> { [skill] = { r, fixed } } for every point of the route, or nil if it's in order already
+local function Reorder(out)
+    local seq = {}
+    for _, step in ipairs(out.steps) do
+        if step.kind == "level" and step.crafts > 0 then
+            -- (what one making of it costs, less what it brings)
+            local net = (step.cost - step.back) / step.crafts
+            for at = step.from, step.to - 1 do
+                seq[#seq + 1] = { at = at, r = step.r, fixed = step.fixed or false, net = net }
+            end
+        end
+    end
+    local function Uses(r, item)
+        if not item or item == 0 then return false end
+        for i = 1, #r.reagents, 2 do
+            if r.reagents[i] == item then return true end
+        end
+        return false
+    end
+    local moved = false
+    for _ = 1, #seq do
+        local swapped = false
+        for i = 1, #seq - 1 do
+            local a, b = seq[i], seq[i + 1]
+            local A, B = a.r, b.r
+            -- (either way B turns yellow before A does, so every change of places is one step nearer an order
+            -- that stands: it ends)
+            if A ~= B and a.fixed == b.fixed and B.learn <= a.at
+                and Chance(A, b.at) >= Chance(A, a.at) - EPS
+                and (Chance(B, a.at) > Chance(B, b.at) + EPS
+                    or (B.yellow < A.yellow and Chance(B, a.at) >= Chance(B, b.at) - EPS))
+                and not Uses(B, A.item) then
+                a.r, b.r = B, A
+                a.net, b.net = b.net, a.net
+                swapped, moved = true, true
+            end
+        end
+        if not swapped then break end
+    end
+    if not moved then return nil end
+    local order = {}
+    for _, e in ipairs(seq) do order[e.at] = { r = e.r, fixed = e.fixed } end
+    return order
+end
+
 function Solver.Solve(input)
     local banned, keep, future = {}, {}, {}
     local best = Run(input, banned, future)
@@ -791,6 +872,17 @@ function Solver.Solve(input)
                 banned[r.id] = nil
                 keep[r.id] = true
             end
+        end
+    end
+    -- The same route in a better order, where there is one: taken if it gets as far and takes no more gold (what's
+    -- bought and learned). Not held against the whole sum: fewer makings of a thing that sells are less "brought
+    -- back", and that was what kept the fading recipe last.
+    local order = Reorder(best)
+    if order then
+        local out = Run(input, banned, future, order)
+        if out.reached >= best.reached and (out.paid + out.feeTotal <= best.paid + best.feeTotal + 0.5
+            or out.total <= best.total + 0.5) then
+            best = out
         end
     end
     return best

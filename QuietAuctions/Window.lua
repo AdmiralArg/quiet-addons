@@ -105,6 +105,8 @@ local function TabRows()
         rows = ns.CrateRows()
     elseif tab == "plan" then
         rows = ns.PlanRows()
+    elseif tab == "earnings" then
+        rows = ns.EarningsRows()
     else
         rows = ns.CraftRows()
     end
@@ -463,9 +465,11 @@ function ns.BuildWindow()
     -- The tabs
     frame.tabs = {}
     local previous
-    for _, t in ipairs({ { "buy", "Buy" }, { "post", "Post" }, { "prices", "Prices" }, { "craft", "Crafting" },
-        { "crates", "Crates" }, { "plan", "Plan" }, { "settings", "Settings" } }) do
-        local button = Button(frame, t[2], 81, 28, function()
+    local tabs = { { "buy", "Buy" }, { "post", "Post" }, { "prices", "Prices" }, { "craft", "Crafting" },
+        { "crates", "Crates" }, { "plan", "Plan" }, { "earnings", "Earnings" }, { "settings", "Settings" } }
+    local tabWidth = math.floor((WIDTH - 32 - (#tabs - 1) * 6) / #tabs)
+    for _, t in ipairs(tabs) do
+        local button = Button(frame, t[2], tabWidth, 28, function()
             tab, page = t[1], 1
             ns.Changed() -- (its list worked out afresh: names learned since)
             Draw()
