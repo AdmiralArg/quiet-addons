@@ -39,7 +39,7 @@
 --                drags onto an action bar; "Put on my bar" puts it in an empty slot you can see.
 -- }
 -- QuietKit.Refresh(key) draws a page's values again after they changed elsewhere (a command, a key).
-local VERSION = 17
+local VERSION = 18
 
 local kit = _G.QuietKit
 if kit and (kit.version or 0) >= VERSION then return end
@@ -103,10 +103,6 @@ kit.catalog = {
         icon = "Interface\\Icons\\INV_Misc_Coin_01",
         about = "Steady gold from the auction house, on the characters you choose.",
         start = "Choose its characters in its settings; there are its buttons for your bar too." },
-    { addon = "QuietBronze", title = "Quiet Bronze", command = "/qbronze", group = 2,
-        icon = "Interface\\Icons\\Trade_Mining",
-        about = "The bronze round in big buttons: buy copper and tin, smelt bronze, post it, take the gold.",
-        start = "Its macro for your bar: its settings. Press it to show the buttons, again to hide them." },
 }
 
 local function Resolve(v)
