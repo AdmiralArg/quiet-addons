@@ -66,14 +66,11 @@ What's in it
                        window once first).
     Quiet Auctions     Steady gold from the auction house, on the characters
                        you choose. Start: choose its characters in its settings.
-    Quiet Bronze       The bronze round in big buttons: buy copper and tin,
-                       smelt bronze, post it, take the gold. Start: its macro
-                       (below); press it to show the buttons.
 
 
 Buttons for your bar
 
-  Fishing, Professions, Bags, Pins, Auctions and Bronze each have a button you can put
+  Fishing, Professions, Bags, Pins and Auctions each have a button you can put
   on an action bar (or a controller's crossbar), so you don't need the commands:
 
     Options > AddOns > Quiet > the addon's name > "Put on my bar"
