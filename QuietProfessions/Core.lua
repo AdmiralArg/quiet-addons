@@ -69,7 +69,7 @@ end
 --               buy = { [item] = n } (what it would buy at auction: another character can, and mail it) } }
 --     (what a character's planned steps need from your other characters: their Mail tab lists it, and what they
 --     mail comes off it),
---   settings = { ownFree, alts, sellAuction }, window = { pos }, welcome
+--   settings = { ownFree, alts, sellAuction, greens, eat, gearAlts }, window = { pos }, welcome
 -- }
 function ns.DB()
     QuietProfessionsDB = QuietProfessionsDB or {}
@@ -89,6 +89,7 @@ local DEFAULTS = {
     sellAuction = true,   -- the first of each thing you make is sold at auction (off: all of it to a vendor)
     greens = false,       -- green recipes are on the route where they're cheapest per point (off: only for want of others)
     eat = true,           -- a cook's route makes the food your class eats where it gives points (off: the cheapest)
+    gearAlts = false,     -- the Gear tab shows upgrades for your other characters too (off: the one you're on only)
 }
 
 function ns.Setting(key)
@@ -325,6 +326,8 @@ end
 local FACTIONS = {
     [59] = "the Thorium Brotherhood", [270] = "the Zandalar Tribe", [529] = "the Argent Dawn",
     [576] = "Timbermaw Hold", [609] = "the Cenarion Circle", [749] = "the Hydraxian Waterlords",
+    [92] = "the Gelkis Clan", [93] = "the Magram Clan", [2586] = "the Azeroth Commerce Authority",
+    [2587] = "Durotar Supply and Logistics", [2747] = "Barkskin Burrow",
 }
 local STANDINGS = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
 
@@ -335,6 +338,15 @@ function ns.Standing(faction)
     if type(data) ~= "table" then return nil, FACTIONS[faction] end
     local name = Plain(data.name)
     return tonumber(Plain(data.reaction)), FACTIONS[faction] or (type(name) == "string" and name) or nil
+end
+
+-- How many of a currency you have (nil while the game doesn't say) and its name (Merchant's Favor, the marks the
+-- Commerce Authority's quartermasters take for their plans)
+function ns.Currency(id)
+    local info = C_CurrencyInfo and Call(C_CurrencyInfo.GetCurrencyInfo, id)
+    if type(info) ~= "table" then return nil, "Merchant's Favor" end
+    local name = Plain(info.name)
+    return tonumber(Plain(info.quantity)), type(name) == "string" and name ~= "" and name or "Merchant's Favor"
 end
 
 function ns.StandingName(standing)
@@ -469,6 +481,21 @@ function ns.ReadRecipes()
     if changed then ns.Changed() end
 end
 
+-- A recipe just learned (the game says which, the window closed or not: at a trainer, from a plan): noted at once,
+-- so the route doesn't go on counting what learning it costs until the profession's window is next opened
+function ns.NoteLearned(recipe)
+    local me = ns.Me()
+    recipe = tonumber(Plain(recipe))
+    if not me or not recipe then return end
+    for id, prof in pairs(ns.professions) do
+        if prof.bySpell[recipe] and me.known[id] and not me.known[id][recipe] then
+            me.known[id][recipe] = true
+            ns.Changed()
+            return
+        end
+    end
+end
+
 -- ---------- what it wears ----------
 function ns.ReadGear()
     local me = ns.Me()
@@ -505,7 +532,8 @@ for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "SKILL_LINES_CHANGED", "CHAT_M
     pcall(events.RegisterEvent, events, event)
 end
 
-events:SetScript("OnEvent", function(_, event)
+events:SetScript("OnEvent", function(_, event, arg)
+    if event == "NEW_RECIPE_LEARNED" then ns.NoteLearned(arg) end
     if event == "PLAYER_ENTERING_WORLD" then
         -- (a moment for the game to know the character)
         After(2, function()

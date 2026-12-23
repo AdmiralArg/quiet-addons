@@ -38,6 +38,13 @@
 --   hitting you; tough: only against an elite or a boss; stacks: up to that many on the target (kept topped up);
 --   filler: only with that much rage (laterFiller from level 24), and not while already queued; interrupt: only
 --   while the target is casting (not a cast the game says can't be interrupted), lit with a quick orange blink.
+--   For a Fury's stance dance (3.8.0): swap: a move of another stance, pressed through your stance macro; the game
+--   calls it unusable in this stance, so it goes by its cooldown, rage (cost) and range instead; afterDodge: only
+--   for 5 sec after your target dodged (Overpower's chance; only counted out of a group, as in one the dodge may
+--   be of someone else's hit); knowing: only once you know that spell (Bloodthirst: a Fury's); healthy: only while
+--   your health is over that share; powerBelow: only while your rage is under that; inFight: only in a fight;
+--   apUpTo: only while your attack power isn't over that; apart: not within so many seconds of another move
+--   with apart (the rage buttons: each starts Gore Drinker's three healing swings anew, so two at once waste one).
 --   For the other classes (3.7.0): a list for the class ([1]), and for a druid one per form, by the form's spell.
 --   again: a buff of your own kept up by your last cast of it (Slice and Dice); combo: only with that many combo
 --   points; finish: only once the target is below that share of its health; above: only while it's over it; mana:
@@ -62,6 +69,20 @@ local CLASSES = {
         -- can't count the enemies around you: Cleave and Sweeping Strikes (2+ targets).
         -- Interrupts first in every stance, while the target is casting (interrupt: lit with a quick orange blink);
         -- whichever the stance allows (Shield Bash with a shield in Battle / Defensive, Pummel in Berserker).
+        -- Berserker Stance after the Fury guide by Abide (icy-veins.com, its rotation, talents and levelling pages,
+        -- 17 Dec 2026): Whirlwind first, then Bloodthirst, saving its 30 rage. Under 20%: Whirlwind, then Execute
+        -- ahead of Bloodthirst unless you have over 2,000 attack power, and Execute rather than wait for rage.
+        -- Short of rage: Reckless Swings, Berserker Rage (10 rage with its talent) and Bloodrage, one at a time.
+        -- The stance dance, at 60 (while levelling the guide leaves Overpower and Rend out from 36): to Battle
+        -- Stance for Overpower after a dodge with less than 25 rage, or for Spearing Strike's 15 rage when rage is
+        -- low and Whirlwind and Bloodthirst are both cooling down; Rend while there, then home before the next
+        -- Whirlwind: in Battle Stance a Fury's ring lights Whirlwind (through your stance macro) and Bloodthirst
+        -- once Overpower, Rend and Spearing Strike are done. Heroic Strike over 65 rage. Victory Rush whenever it's
+        -- there (free damage). The numbers that are ours, not the guide's: "need more rage" is under 30 (no
+        -- Bloodthirst), "low on rage" under 25 (the guide's number for Overpower, and what Improved Tactical
+        -- Mastery keeps through a swap), "health to spare" over half, and 4 sec between two rage buttons. Left out,
+        -- as an addon can't see them: Hamstring (for a shaman's Windfury), Sunder Armor ("if you're responsible"),
+        -- Gore Drinker's stacks before a Whirlwind (your buffs are secret in a fight), Cleave (2+ enemies).
         rotation = {
             [1] = {  -- Battle Stance: Arms, and Fury before 38
                 { spell = 72, interrupt = true, quick = true },        -- Shield Bash
@@ -79,6 +100,9 @@ local CLASSES = {
                 { spell = 12294, wait = true },                        -- Mortal Strike
                 { spell = 1464, fastCast = true },                     -- Slam (only with Improved Slam)
                 { spell = "Spearing Strike" },                         -- (against anything else)
+                -- A Fury here for Overpower, Rend or Spearing Strike: home again (Whirlwind needs Berserker Stance)
+                { spell = 1680, swap = true, knowing = 23881, cost = 25 },  -- Whirlwind
+                { spell = 23881, wait = true },                        -- Bloodthirst
                 { spell = 6343, area = true, notCasters = true },      -- Thunder Clap
                 { spell = 5308 },                                      -- Execute (to finish one off)
                 { spell = 78, filler = 60, laterFiller = 85 },         -- Heroic Strike
@@ -101,13 +125,21 @@ local CLASSES = {
                 { spell = 6552, interrupt = true, quick = true },      -- Pummel
                 { spell = 72, interrupt = true, quick = true },        -- Shield Bash
                 { spell = 20252 },                                     -- Intercept (from range)
-                { spell = "Victory Rush", quick = true, hurt = 0.9 },  -- Victory Rush
+                { spell = "Victory Rush", quick = true },              -- Victory Rush (free: before its chance is gone)
                 { spell = 12328 },                                     -- Death Wish
                 { spell = 1160, area = true, notCasters = true },      -- Demoralizing Shout
                 { spell = 1680 },                                      -- Whirlwind
+                { spell = 5308, apUpTo = 2000 },                       -- Execute (ahead of Bloodthirst up to 2,000 AP)
                 { spell = 23881, wait = true },                        -- Bloodthirst (pool rage for it)
-                { spell = 5308 },                                      -- Execute (to finish one off)
-                { spell = 78, filler = 60 },                           -- Heroic Strike
+                { spell = 5308, quick = true },                        -- Execute (rather than wait for rage)
+                -- Short of rage (quick: also while Bloodthirst waits for it), one at a time
+                { spell = "Reckless Swings", quick = true, inFight = true, powerBelow = 30, healthy = 0.5, apart = 4 },
+                { spell = 18499, quick = true, inFight = true, powerBelow = 30, apart = 4 },  -- Berserker Rage
+                { spell = 2687, quick = true, powerBelow = 30, healthy = 0.5, apart = 4 },    -- Bloodrage
+                -- The dance at 60, through your stance macros: Overpower after a dodge, Spearing Strike for its rage
+                { spell = 7384, quick = true, swap = true, afterDodge = true, powerBelow = 25, cost = 5, minLevel = 60 },
+                { spell = "Spearing Strike", swap = true, powerBelow = 25 },
+                { spell = 78, filler = 66 },                           -- Heroic Strike (over 65 rage)
             },
         },
         melee = 78,  -- a move whose range is melee range (Heroic Strike): area moves only when it's in range
@@ -553,6 +585,8 @@ local dots, stacks = {}, {}  -- target -> when your Rend went on it; target -> {
 local areas = {}             -- spell name -> when you last cast it (Thunder Clap, Demoralizing Shout)
 local lastAvoid = 0          -- when you last blocked, dodged or parried (Revenge's chance: 5 sec)
 local AVOID_WINDOW = 5
+local lastDodge = 0          -- when your target last dodged, out of a group (Overpower's chance: 5 sec)
+local lastApart = 0          -- when you last used a move that others keep apart from (a Fury's rage buttons)
 
 local function targetKey()
     local ok, guid = pcall(UnitGUID, "target")
@@ -699,6 +733,14 @@ local function playerHealth()
     return healthShare("player")
 end
 
+-- Your melee attack power with its buffs (nil when it can't be read)
+local function attackPower()
+    if not UnitAttackPower then return nil end
+    local ok, base, plus, minus = pcall(UnitAttackPower, "player")
+    if not ok or secret(base) or secret(plus) or secret(minus) or type(base) ~= "number" then return nil end
+    return base + (tonumber(plus) or 0) + (tonumber(minus) or 0)
+end
+
 -- The target's creature type ("Giant", "Elemental"...), or nil
 local function creatureType()
     local ok, kind = pcall(UnitCreatureType, "target")
@@ -786,6 +828,18 @@ local function fits(step, fighting)
         local hp = playerHealth()
         if hp and hp >= step.hurt then return false, "health high" end
     end
+    if step.healthy then
+        local hp = playerHealth()
+        if hp and hp < step.healthy then return false, "health low" end
+    end
+    if step.knowing and not knows(nameOf(step.knowing)) then return false, "not your spec's" end
+    if step.afterDodge and GetTime() - lastDodge > AVOID_WINDOW then return false, "no dodge by the target just now" end
+    if step.inFight and not fighting then return false, "only in a fight" end
+    if step.apUpTo then
+        local ap = attackPower()
+        if ap and ap > step.apUpTo then return false, "attack power high: after Bloodthirst" end
+    end
+    if step.apart and GetTime() - lastApart < step.apart then return false, "another rage button just used" end
     if step.vs and not step.vs[creatureType() or ""] then return false, "not that kind of enemy" end
     if step.fastCast then
         -- (true: under 1.4 s, as a talent makes it; a number: under so many ms, as a proc makes it)
@@ -908,10 +962,14 @@ local function pickNext(why)
             if why then note(why, step, "after " .. waiting) end
         elseif not knows(step.name) then
             note(why, step, "not learned")
-        elseif step.afterAvoid then
-            -- (from the other stance: by your own blocks, dodges and parries, as the game won't say)
+        elseif step.afterAvoid or step.swap then
+            -- (from the other stance, which the game calls unusable here: by its conditions, cooldown, rage and
+            -- range; Revenge by your own blocks, dodges and parries)
             local r = rage()
-            if GetTime() - lastAvoid > AVOID_WINDOW then
+            local ok, reason = fits(step, fighting)
+            if not ok then
+                note(why, step, reason)
+            elseif step.afterAvoid and GetTime() - lastAvoid > AVOID_WINDOW then
                 note(why, step, "no block, dodge or parry just now")
             elseif onCooldown(step.name) then
                 note(why, step, "on cooldown")
@@ -1838,6 +1896,8 @@ local function onCast(id)
         BattleShoutGlowDB.lastUsed[step.key] = name
     end
     if name == nameOf(6572) then lastAvoid = 0 end  -- (Revenge used: its chance is spent)
+    if name == nameOf(7384) then lastDodge = 0 end  -- (Overpower too)
+    if step and step.apart then lastApart = GetTime() end
     if step and step.stacks then
         local key = targetKey()
         local s = stacks[key]
@@ -1886,14 +1946,21 @@ end
 cast:RegisterEvent("PLAYER_TARGET_CHANGED")
 cast:SetScript("OnEvent", function(_, e)
     castSeen = CAST_START[e] and GetTime() or nil
+    if e == "PLAYER_TARGET_CHANGED" then lastDodge = 0 end  -- (the dodge was the last target's)
 end)
-pcall(ev.RegisterUnitEvent, ev, "UNIT_COMBAT", "player")
--- What hitting you came to: a block (full, or part of a hit), dodge or parry opens up Revenge
+pcall(ev.RegisterUnitEvent, ev, "UNIT_COMBAT", "player", "target")
+-- What hitting you came to: a block (full, or part of a hit), dodge or parry opens up Revenge. What hitting your
+-- target came to: its dodge opens up Overpower (out of a group: there the hit may have been someone else's)
 local AVOIDED = { BLOCK = true, DODGE = true, PARRY = true }
 ev:SetScript("OnEvent", function(_, e, ...)
     if e == "UNIT_COMBAT" then
-        local _, action, flag = ...
-        if not secret(action) and AVOIDED[action or ""]
+        local unit, action, flag = ...
+        if secret(unit) then return end
+        if unit == "target" then
+            if not secret(action) and action == "DODGE" and not (IsInGroup and IsInGroup()) then
+                lastDodge = GetTime()
+            end
+        elseif not secret(action) and AVOIDED[action or ""]
             or not secret(flag) and flag == "BLOCK_REDUCED" then
             lastAvoid = GetTime()
         end
@@ -2120,10 +2187,11 @@ QuietKit.Register({
         return BattleShoutGlowDB.welcome
     end,
     news = {
-        version = "3.7.0",
-        text = "Every class now gets the next-move ring a Warrior had, each after its WoW Forever levelling guide "
-            .. "(/bsg why says why a move was lit; the switch is in the settings). And more buffs to keep up: Divine "
-            .. "Spirit, Heart of the Lion, Trueshot Aura, Water Shield, a shaman's weapon imbue, a druid's Thorns.",
+        version = "3.8.0",
+        text = "A Fury Warrior's ring now follows the Icy Veins guide in Berserker Stance: Whirlwind, Bloodthirst, "
+            .. "Execute, a rage button when you're short (Reckless Swings, Berserker Rage, Bloodrage, one at a "
+            .. "time), and the stance dance through your stance macros: Overpower after a dodge and Spearing Strike "
+            .. "when rage is low, then Whirlwind or Bloodthirst to go home. /bsg why says why a move was lit.",
     },
     items = {
         {

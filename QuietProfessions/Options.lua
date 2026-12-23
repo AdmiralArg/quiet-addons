@@ -66,6 +66,13 @@ QuietKit.Register({
             set = function(on) ns.SetSetting("alts", on and true or false) end,
         },
         {
+            label = "Gear for my other characters too",
+            tip = "On: the Gear tab also lists what this profession could make that beats what your other characters "
+                .. "wear (after yours; what only the maker can wear is left out). Off: only the character you're on.",
+            get = function() return ns.Setting("gearAlts") end,
+            set = function(on) ns.SetSetting("gearAlts", on and true or false) end,
+        },
+        {
             label = "Sell what I make at auction",
             tip = "On: the first one of each piece of gear you make (the first five of stones, rods and such) is "
                 .. "counted at what the auction house would bring, just under the cheapest listed and less the "

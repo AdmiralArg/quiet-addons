@@ -182,8 +182,16 @@ local function StepTip(step, entry)
             .. (#entry.makes > 0 and ", once that's made." or ".")
     end
     if step.kind == "level" and step.back >= 1 then
-        tip[#tip + 1] = "What's made might bring back about " .. ns.Money(step.back)
-            .. ((step.hoped or 0) >= 1 and (", " .. ns.Money(step.hoped) .. " of it only if it sells at auction.") or ".")
+        -- (what a vendor pays is sure; what an auction might add is said apart, and only where there is any)
+        local hoped = step.hoped or 0
+        local vendor = math.max(0, step.back - hoped)
+        if hoped >= 1 then
+            tip[#tip + 1] = "A vendor pays about " .. ns.Money(vendor) .. " for what's made; " .. ns.Money(hoped)
+                .. " more only if it sells at auction."
+        else
+            tip[#tip + 1] = "A vendor pays about " .. ns.Money(vendor) .. " for what's made (nothing counted from the "
+                .. "auction house)."
+        end
     end
     return tip
 end
@@ -622,8 +630,9 @@ local function GearRows(plan)
         tip[#tip + 1] = SKIP_TIP .. " The next best piece for the slot takes its place."
         rows[#rows + 1] = {
             item = entry.item,
-            -- (only the character you're on is listed: no name)
-            title = (wanted and "|cff80ff80Make|r  " or "") .. ns.ItemName(entry.item) .. "  (" .. entry.slot .. ")",
+            -- (the character you're on has no name here; another's, with "Gear for my other characters too", does)
+            title = (wanted and "|cff80ff80Make|r  " or "") .. ns.ItemName(entry.item) .. "  (" .. entry.slot .. ")"
+                .. (entry.mine and "" or ("  |cff80c0fffor " .. entry.who .. "|r")),
             sub = table.concat(parts, ", "),
             right = ns.Money(cost + fee),
             tip = tip,
@@ -979,9 +988,10 @@ local function MailRows()
                 .. (each.buy > 0 and (", " .. each.buy .. " of them to be bought: here, or there.") or " from here."),
                 "Mailed to " .. send.to .. ", they come off this list by themselves, and count there as on their "
                 .. "way. Sent takes off what's here by hand." }
+            -- (both actions as plainly as the first: buy what's short, then mail all of it, the ones here too)
             local title = each.buy > 0 and ("|cffffd100Buy " .. each.buy .. "|r " .. ns.ItemName(id)
-                    .. (each.n > 0 and ("  |cff999999and mail it with the " .. each.n .. " here|r") or ""))
-                or ("Mail " .. each.n .. " " .. ns.ItemName(id))
+                    .. ", then |cffffd100mail " .. (each.n + each.buy) .. "|r")
+                or ("|cffffd100Mail " .. each.n .. "|r " .. ns.ItemName(id))
             local row = { item = id, title = title,
                 right = "|cff80c0ffto " .. send.to .. "|r", tip = tip }
             if each.buy > 0 then

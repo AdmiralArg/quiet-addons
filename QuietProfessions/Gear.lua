@@ -2,7 +2,8 @@
 -- what it wears now.
 --
 -- Only the character you're on (it listed every character of yours once, and the user: "Very hard to understand
--- when all other characters keep getting in the way here"). Each weapon and piece of armour the recipes make is
+-- when all other characters keep getting in the way here"), unless "Gear for my other characters too" is on
+-- (gearAlts): then theirs as well, after yours, what's bound to the maker left out. Each weapon and piece of armour the recipes make is
 -- weighed against what's worn in that slot:
 --  * only what the class wears (its armour, mail before 40 and plate after for a warrior; its weapons) and is, or
 --    within a few levels will be, high enough to wear;
@@ -189,10 +190,11 @@ function ns.GearFor(profID, usable, upTo)
     local list = {}
     if not prof then return list, false end
     local myKey = ns.MyKey()
+    local others = ns.Setting("gearAlts")
     for key, char in pairs(ns.MyChars()) do
         local class, level = char.class, char.level or 1
         local bySlot = {}
-        if key == myKey and class and WEIGHTS[class] and type(char.gear) == "table" then
+        if (key == myKey or others) and class and WEIGHTS[class] and type(char.gear) == "table" then
             for _, r in ipairs(prof.recipes) do
                 local it = r.item ~= 0 and ns.items[r.item]
                 if it and (it.kind == 2 or it.kind == 4) and SLOTS[it.slot] and r.learn <= upTo and usable(r)

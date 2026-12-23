@@ -156,6 +156,42 @@ local function PlanVendor(plan)
     return nil, true, theirs
 end
 
+-- The factions whose quartermasters sell to one side only
+local SIDE = { [2586] = "Alliance", [2587] = "Horde" }
+
+-- A plan a faction's quartermaster sells (Data\FactionPlans.lua, from Wowhead's NPC pages: the standing each asks,
+-- and the marks or tokens): true, then 0 and how, from the one of your side whose standing and price you have; or
+-- true, nil and why not. nil if it isn't such a plan.
+local function Quartermaster(plan, paper)
+    local options = ns.factionPlans and ns.factionPlans[plan]
+    if not options then return nil end
+    local me = ns.Me()
+    local why
+    for _, o in ipairs(options) do
+        local faction, standing, kind, id, n, vendor = o[1], o[2], o[3], o[4], o[5], o[6]
+        local side = SIDE[faction]
+        if not side or not (me and me.faction) or me.faction == side then
+            local have, name = ns.Standing(faction)
+            local held, what
+            if kind == "currency" then
+                held, what = ns.Currency(id)
+            else
+                held, what = ns.Have(id), ns.PlainName(id)
+            end
+            local price = n .. " " .. what
+            if standing > 0 and (not have or have < standing) then
+                why = why or ("needs " .. (name or "a faction") .. ": " .. ns.StandingName(standing)
+                    .. (have and (" (you: " .. ns.StandingName(have) .. ")") or ""))
+            elseif held and held < n then
+                why = why or ("needs " .. price .. " (you have " .. held .. ")")
+            else
+                return true, 0, paper .. " from " .. vendor .. " for " .. price
+            end
+        end
+    end
+    return true, nil, why or "sold only to the other side"
+end
+
 -- What learning a recipe costs, and where from. nil if it can't be learned now, and then why (the third answer):
 -- a reputation it needs, a plan that isn't for sale, a vendor of the other side's.
 function ns.LearnCost(r)
@@ -177,7 +213,31 @@ function ns.LearnCost(r)
     end
     if ns.Have(r.plan) > 0 then return 0, paper .. ", which you have" end
     local best, how, why
-    if r.how == "V" and r.cost > 0 then
+    -- (a faction quartermaster's plan: from one whose standing and price you have, else not from them, however
+    -- cheap; one listed at auction may still be bought)
+    local isQuartermaster, cost, said = Quartermaster(r.plan, paper)
+    if isQuartermaster and cost then return cost, said end
+    if isQuartermaster then why = said end
+    -- (another plan sold for Merchant's Favor or a token, not gold: nothing in gold, and only while you have
+    -- enough of it)
+    local mark = not isQuartermaster and ns.marks and ns.marks[r.plan]
+    if mark then
+        local vendor, known, theirs = PlanVendor(r.plan)
+        local have, name
+        if mark[1] == "currency" then
+            have, name = ns.Currency(mark[2])
+        else
+            have, name = ns.Have(mark[2]), ns.PlainName(mark[2])
+        end
+        local price = mark[3] .. " " .. name
+        if known and not vendor then
+            why = "sold only to the other side, by " .. theirs
+        elseif have and have < mark[3] then
+            why = "needs " .. price .. " (you have " .. have .. ")"
+        else
+            return 0, paper .. " from " .. (vendor or "its vendor") .. " for " .. price
+        end
+    elseif not isQuartermaster and r.how == "V" and r.cost > 0 then
         local vendor, known, theirs = PlanVendor(r.plan)
         if vendor then
             best, how = r.cost, paper .. " from " .. vendor
@@ -863,15 +923,12 @@ function ns.SendsFromMe()
             and time() - (s.at or 0) < SEND_DAYS * 86400
         if theirs then
             local mine = type(s.from) == "table" and type(s.from[me.name]) == "table" and s.from[me.name] or {}
-            local shop = type(s.buy) == "table" and s.buy or {}
-            local ids = {}
-            for id in pairs(mine) do ids[id] = true end
-            for id in pairs(shop) do ids[id] = true end
+            -- (only what's here to mail: what's still to buy is bought by the one who planned it, on its To buy)
             local items = {}
-            for id in pairs(ids) do
+            for id in pairs(mine) do
                 local _, have = ns.Have(id)
-                local toBuy = tonumber(shop[id]) or 0
-                local left = (tonumber(mine[id]) or 0) + toBuy
+                local toBuy = 0
+                local left = tonumber(mine[id]) or 0
                 local function Use(there)
                     local use = math.max(0, math.min(left, there or 0))
                     left = left - use
